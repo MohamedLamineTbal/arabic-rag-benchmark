@@ -197,6 +197,32 @@ class EvaluationConfig(StrictModel):
         return self
 
 
+class LLMConfig(StrictModel):
+    """A language model on the Anthropic Messages API (decision 015).
+
+    There is no temperature: the current API rejects sampling parameters, so replies
+    are made repeatable by caching them on disk instead.
+    """
+
+    provider: Literal["anthropic"]
+    model: str = Field(min_length=1)
+    max_tokens: int = Field(gt=0)  # reply limit, thinking included
+    effort: Literal["low", "medium", "high", "xhigh", "max"]
+    timeout_s: float = Field(gt=0)
+    max_retries: int = Field(ge=0)
+
+
+class GenerationConfig(StrictModel):
+    """Answers written from retrieved passages, with citations (decision 016)."""
+
+    llm: LLMConfig
+    prompt_file: Path  # versioned prompt, relative to the project root
+    systems: list[str] = Field(
+        min_length=1
+    )  # retrieval systems feeding the prompt; first = baseline
+    k: int = Field(gt=0)  # passages given to the model
+
+
 class AppConfig(StrictModel):
     """Settings for the local interface (`arag app`)."""
 
@@ -217,7 +243,23 @@ class Config(StrictModel):
     normalization: NormalizationConfig
     retrieval: RetrievalConfig
     evaluation: EvaluationConfig
+    generation: GenerationConfig | None = None  # None: retrieval only, no answers
     app: AppConfig | None = None
+
+    @model_validator(mode="after")
+    def _generation_systems_exist(self) -> Self:
+        gen = self.generation
+        if gen is None:
+            return self
+        names = [s.name for s in self.evaluation.systems]
+        unknown = [s for s in gen.systems if s not in names]
+        if unknown:
+            raise ValueError(f"generation.systems {unknown} are not among the systems {names}")
+        if len(set(gen.systems)) != len(gen.systems):
+            raise ValueError("generation.systems must be unique")
+        if gen.k > self.retrieval.top_k:
+            raise ValueError("generation.k must not exceed retrieval.top_k")
+        return self
 
     @model_validator(mode="after")
     def _top_k_covers_ks(self) -> Self:
@@ -305,4 +347,8 @@ def load_config(path: Path) -> Config:
         raw = yaml.safe_load(f)
     config = Config.model_validate(raw)
     root = find_project_root(path.resolve())
-    return config.model_copy(update={"paths": _resolve_paths(config.paths, root)})
+    update: dict[str, object] = {"paths": _resolve_paths(config.paths, root)}
+    gen = config.generation
+    if gen is not None and not gen.prompt_file.is_absolute():
+        update["generation"] = gen.model_copy(update={"prompt_file": root / gen.prompt_file})
+    return config.model_copy(update=update)
