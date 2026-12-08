@@ -120,6 +120,17 @@ tests/             # mirrors src/; fixture PDFs in tests/fixtures/pdfs/
 - When a step is done, draft a PR description: what changed, why, how it was
   tested, results, related issue.
 - Don't push, open PRs or merge unless the owner asks.
+- Every bug fix adds a test that fails without the fix.
+
+## Automation layers
+
+- **Claude Code hooks** (`.claude/settings.json`): agent guardrails only.
+  `guard.py` blocks writes to `data/raw/`, `questions.jsonl`, `results/` and secrets,
+  pushes to `main`, force-pushes, `--no-verify` and AI attribution in commits;
+  `format.py` runs ruff on each edited Python file; `stop_check.py` runs
+  `make check` before handing work back when code changed.
+- **Git hooks** (pre-commit): the same cheap checks at commit time, for everyone.
+- **GitHub Actions**: the authority; required checks block merging into `main`.
 
 ## How to work in this repo
 
