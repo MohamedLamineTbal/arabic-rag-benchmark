@@ -1,4 +1,10 @@
-from arag.ingest.chunk import Sentence, chunk_sentences, split_sentences
+from arag.ingest.chunk import (
+    Sentence,
+    chunk_articles,
+    chunk_sentences,
+    split_at_articles,
+    split_sentences,
+)
 
 
 def _s(words: int, page: int = 1, tag: str = "w") -> Sentence:
@@ -54,3 +60,70 @@ def test_every_sentence_is_in_some_chunk() -> None:
 
 def test_empty_input() -> None:
     assert chunk_sentences([], 10, 2) == []
+
+
+def _sentences(*texts: str) -> list[Sentence]:
+    return [Sentence(t, 1, len(t.split())) for t in texts]
+
+
+def test_split_at_articles_cuts_where_an_article_starts() -> None:
+    groups = split_at_articles(
+        _sentences(
+            "مقدمة النظام.",
+            "المادة 1 يحق للعامل إجازة. المادة الثانية يجب دفع الأجر.",
+            "Article (3) Data is protected.",
+            "وفقا للمادة الأولى لا تبدأ مادة جديدة هنا.",
+        )
+    )
+    texts = [" ".join(s.text for s in g) for g in groups]
+    assert texts == [
+        "مقدمة النظام.",
+        "المادة 1 يحق للعامل إجازة.",
+        "المادة الثانية يجب دفع الأجر.",
+        "Article (3) Data is protected. وفقا للمادة الأولى لا تبدأ مادة جديدة هنا.",
+    ]
+
+
+def test_document_without_articles_is_one_group() -> None:
+    sentences = _sentences("one two.", "three four.")
+    assert split_at_articles(sentences) == [sentences]
+
+
+def test_chunk_articles_never_spans_two_articles() -> None:
+    sentences = _sentences("المادة 1 a b c.", "d e f.", "المادة 2 g h.")
+    chunks = chunk_articles(sentences, target_words=50, overlap_words=0)
+    assert [c.text for c in chunks] == ["المادة 1 a b c. d e f.", "المادة 2 g h."]
+
+
+def test_article_references_do_not_start_an_article() -> None:
+    groups = split_at_articles(
+        _sentences(
+            "Article (3) Subject to",
+            "Article (12) of this Law, the worker may resign.",
+            "المادة (5) من هذا النظام تطبق هنا.",
+            "Article (4) herein applies.",
+        )
+    )
+    assert len(groups) == 1
+
+
+def test_short_articles_join_the_next_one() -> None:
+    sentences = _sentences(
+        "Article (1) ........",
+        "Article (2) ........",
+        "Article (1) Workers have rights under this law.",
+        "Article (2) Employers pay wages on time every month.",
+    )
+    texts = [" ".join(s.text for s in g) for g in split_at_articles(sentences, min_words=7)]
+    assert texts == [
+        "Article (1) ........ Article (2) ........ Article (1) Workers have rights under this law.",
+        "Article (2) Employers pay wages on time every month.",
+    ]
+
+
+def test_short_last_article_joins_the_previous_one() -> None:
+    sentences = _sentences("Article (1) one two three four five.", "Article (2) end.")
+    groups = split_at_articles(sentences, min_words=5)
+    assert [" ".join(s.text for s in g) for g in groups] == [
+        "Article (1) one two three four five. Article (2) end."
+    ]

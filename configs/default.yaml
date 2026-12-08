@@ -34,6 +34,7 @@ cleaning:
   rejoin_hyphenated: true
 
 chunking:
+  strategy: sentences     # or articles: never cross a legal article
   target_words: 300
   overlap_words: 50
   max_sentence_words: 400  # longer sentences are cut; the only cut inside a sentence

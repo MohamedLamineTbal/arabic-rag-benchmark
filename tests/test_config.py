@@ -89,3 +89,20 @@ def test_dense_model_revision_must_be_a_commit(tmp_path: Path) -> None:
     data["retrieval"]["dense"]["revision"] = "main"
     with pytest.raises(ValidationError):
         load_config(write_config(tmp_path, data))
+
+
+def test_chunking_tag_names_every_setting() -> None:
+    data = default_config_dict()
+    chunking = Config.model_validate(data).chunking
+    assert chunking.tag() == (
+        f"sentences-{chunking.target_words}-{chunking.overlap_words}-{chunking.max_sentence_words}"
+    )
+    data["chunking"] |= {"strategy": "articles", "min_article_words": 25}
+    assert Config.model_validate(data).chunking.tag().endswith("-min25")
+
+
+def test_label_overlap_must_be_a_share() -> None:
+    data = default_config_dict()
+    data["evaluation"]["labels"] = {"chunking": dict(data["chunking"]), "min_overlap": 1.5}
+    with pytest.raises(ValidationError, match="min_overlap"):
+        Config.model_validate(data)

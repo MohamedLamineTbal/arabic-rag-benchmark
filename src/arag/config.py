@@ -57,15 +57,31 @@ class CleaningConfig(StrictModel):
 
 
 class ChunkingConfig(StrictModel):
+    strategy: Literal["sentences", "articles"]  # articles: never cross a legal article
     target_words: int = Field(gt=0)
     overlap_words: int = Field(ge=0)
     max_sentence_words: int = Field(gt=0)
+    min_article_words: int = Field(default=0, ge=0)  # articles: shorter ones join the next
 
     @model_validator(mode="after")
     def _overlap_smaller_than_target(self) -> Self:
         if self.overlap_words >= self.target_words:
             raise ValueError("overlap_words must be smaller than target_words")
         return self
+
+    def tag(self) -> str:
+        """Return a short name for these settings, used in the passages file name."""
+        tag = f"{self.strategy}-{self.target_words}-{self.overlap_words}-{self.max_sentence_words}"
+        if self.strategy == "articles":
+            tag += f"-min{self.min_article_words}"
+        return tag
+
+
+class LabelsConfig(StrictModel):
+    """How labels written on one chunking are scored on another."""
+
+    chunking: ChunkingConfig  # the chunking the question labels refer to
+    min_overlap: float = Field(gt=0.0, le=1.0)  # shared words / words of the shorter text
 
 
 class LanguageConfig(StrictModel):
@@ -153,6 +169,7 @@ class EvaluationConfig(StrictModel):
     bootstrap_samples: int = Field(gt=0)
     confidence: float = Field(gt=0.0, lt=1.0)
     headline_metric: str = Field(pattern=r"^(recall|hit|mrr|ndcg)@[0-9]+$")
+    labels: LabelsConfig | None = None  # None: labels refer to this config's chunking
 
     @model_validator(mode="after")
     def _check_systems(self) -> Self:
