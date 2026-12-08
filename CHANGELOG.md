@@ -1,0 +1,16 @@
+# Changelog
+
+All notable changes. Dates are when a step is merged into `main`.
+
+## Unreleased: MVP
+
+- `arag download`: fetches the ten source PDFs; never overwrites a file.
+- `arag ingest`: PyMuPDF extraction with cached results, page quality flags
+  (empty, reversed, broken, swapped lam-alef), header/footer removal, sentence-aware
+  300-word passages tagged ar/en/mixed, and an ingestion report.
+- Six switchable Arabic normalization rules.
+- BM25, dense (multilingual-e5-small) and hybrid RRF retrievers behind one interface.
+- Evaluation: question validator, recall/hit/MRR/nDCG, seeded bootstrap intervals,
+  paired comparisons, per-category results, run folders that are never overwritten.
+- Configs: default and normalization ablation.
+- CI, pre-commit hooks, 130 fast tests including an end-to-end test on fixture PDFs.
