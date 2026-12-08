@@ -49,3 +49,30 @@ def test_load_reports_bad_lines_with_numbers(tmp_path: Path) -> None:
     questions, problems = load_questions(path)
     assert [q.qid for q in questions] == ["q1"]
     assert [p.split(":")[0] for p in problems] == ["line 3", "line 4"]
+
+
+def test_reference_answer_is_optional_and_checked() -> None:
+    def with_answer(qid: str, category: str, answer: str) -> Question:
+        relevant = [] if category == "no_answer" else ["p1"]
+        return _q(qid, category, relevant).model_copy(update={"answer": answer})
+
+    assert _q("q0").answer is None
+    questions = [
+        with_answer("q1", "simple_ar", "21 يوما"),
+        with_answer("q2", "simple_ar", "  "),
+        with_answer("q3", "no_answer", "x"),
+    ]
+    assert check_questions(questions, {"p1"}) == [
+        "q2: blank reference answer (leave the field out instead)",
+        "q3: no_answer question has a reference answer",
+    ]
+
+
+def test_reference_answer_loads_from_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "q.jsonl"
+    row = {"qid": "q1", "question": "س", "category": "simple_ar", "relevant": ["p1"],
+           "answer": "واحد وعشرون يوما"}  # fmt: skip
+    path.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+    questions, problems = load_questions(path)
+    assert problems == []
+    assert questions[0].answer == "واحد وعشرون يوما"

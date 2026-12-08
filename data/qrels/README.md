@@ -8,7 +8,7 @@ find passages and check the file; they never write questions or labels.
 One JSON object per line:
 
 ```json
-{"qid": "q001", "question": "ما مدة فترة التجربة؟", "category": "simple_ar", "relevant": ["labor_regulations_ar-0040"], "notes": "Article 53"}
+{"qid": "q001", "question": "ما مدة فترة التجربة؟", "category": "simple_ar", "relevant": ["labor_regulations_ar-0040"], "notes": "Article 53", "answer": "لا تزيد على تسعين يوما"}
 ```
 
 | Field | Meaning |
@@ -17,7 +17,8 @@ One JSON object per line:
 | `question` | The question as a user would type it |
 | `category` | One of the fixed categories below |
 | `relevant` | Ids of every passage that answers it; `[]` only for `no_answer`. Ids come from the default chunking (`configs/default.yaml`) |
-| `notes` | Optional: article number, why it is hard, the expected answer |
+| `notes` | Optional: article number, why it is hard |
+| `answer` | Optional: a short reference answer, written by you, used to judge answer correctness. Leave it out for `no_answer` questions |
 
 Categories: `simple_ar`, `ar_to_en`, `en_to_ar`, `mixed_lang`, `spelling_variant`,
 `paraphrase`, `numbers_dates`, `multi_passage`, `no_answer`.
