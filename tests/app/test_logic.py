@@ -1,0 +1,126 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from arag.app.logic import (
+    SearchService,
+    category_counts,
+    list_runs,
+    load_run,
+    save_question,
+    suggest_qid,
+)
+from arag.config import Config
+from arag.ingest.pipeline import passages_path
+from arag.passages import write_passages
+from tests.retrievers.helpers import FakeEncoder, corpus
+
+IDS = {"p1", "p2", "p3", "p4"}
+
+
+@pytest.fixture
+def service(tmp_config: Config) -> SearchService:
+    write_passages(corpus(), passages_path(tmp_config))
+    return SearchService(tmp_config, encoder=FakeEncoder())
+
+
+def test_service_needs_ingested_passages(tmp_config: Config) -> None:
+    with pytest.raises(FileNotFoundError, match="arag ingest"):
+        SearchService(tmp_config)
+
+
+def test_search_returns_rows_per_system(service: SearchService) -> None:
+    systems = service.systems()
+    results = service.search("إجازة سنوية", systems, 2)
+    assert list(results) == systems
+    assert results["bm25"][0].passage.passage_id == "p1"
+    assert all(len(rows) <= 2 for rows in results.values())
+
+
+def test_search_blank_query_and_unknown_system(service: SearchService) -> None:
+    assert service.search("  ", ["bm25"], 3) == {"bm25": []}
+    with pytest.raises(ValueError, match="unknown"):
+        service.search("x", ["nope"], 3)
+
+
+def test_suggest_qid(tmp_path: Path) -> None:
+    path = tmp_path / "q.jsonl"
+    assert suggest_qid(path) == "q001"
+    assert save_question(path, IDS, "q007", "سؤال", "simple_ar", ["p1"], "") == []
+    assert suggest_qid(path) == "q008"
+
+
+def test_save_question_appends_arabic_as_typed(tmp_path: Path) -> None:
+    path = tmp_path / "qrels" / "q.jsonl"
+    assert (
+        save_question(path, IDS, " q001 ", " كم مدة الإجازة؟ ", "simple_ar", ["p1"], "م 109") == []
+    )
+    line = path.read_text(encoding="utf-8")
+    assert "كم مدة الإجازة؟" in line
+    assert json.loads(line) == {
+        "qid": "q001",
+        "question": "كم مدة الإجازة؟",
+        "category": "simple_ar",
+        "relevant": ["p1"],
+        "notes": "م 109",
+    }
+
+
+def test_save_question_adds_missing_newline(tmp_path: Path) -> None:
+    path = tmp_path / "q.jsonl"
+    first = {"qid": "q001", "question": "a", "category": "simple_ar", "relevant": ["p1"]}
+    path.write_text(json.dumps(first), encoding="utf-8")
+    assert save_question(path, IDS, "q002", "b", "paraphrase", ["p2"], "") == []
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 2
+
+
+@pytest.mark.parametrize(
+    ("qid", "category", "relevant"),
+    [
+        ("q001", "simple_ar", ["missing"]),
+        ("bad id", "simple_ar", ["p1"]),
+        ("q002", "not_a_category", ["p1"]),
+        ("q001", "paraphrase", ["p2"]),
+    ],
+)
+def test_save_question_rejects_and_writes_nothing(
+    tmp_path: Path, qid: str, category: str, relevant: list[str]
+) -> None:
+    path = tmp_path / "q.jsonl"
+    assert save_question(path, IDS, "q001", "a", "simple_ar", ["p1"], "") == []
+    before = path.read_bytes()
+    assert save_question(path, IDS, qid, "b", category, relevant, "") != []
+    assert path.read_bytes() == before
+
+
+def test_save_question_refuses_when_file_already_broken(tmp_path: Path) -> None:
+    path = tmp_path / "q.jsonl"
+    path.write_text("not json\n", encoding="utf-8")
+    problems = save_question(path, IDS, "q001", "a", "simple_ar", ["p1"], "")
+    assert problems[0].startswith("fix the questions file first")
+    assert path.read_text(encoding="utf-8") == "not json\n"
+
+
+def test_category_counts(tmp_path: Path) -> None:
+    path = tmp_path / "q.jsonl"
+    assert set(category_counts(path).values()) == {0}
+    save_question(path, IDS, "q001", "a", "ar_to_en", ["p3"], "")
+    assert category_counts(path)["ar_to_en"] == 1
+
+
+def test_list_and_load_runs(tmp_path: Path) -> None:
+    assert list_runs(tmp_path / "none") == []
+    for run_id in ("2026-01-01_a", "2026-02-01_b"):
+        run = tmp_path / run_id
+        run.mkdir()
+        (run / "summary.md").write_text(f"# {run_id}", encoding="utf-8")
+        (run / "per_query.csv").write_text("qid,mrr\nq001,1.0\n", encoding="utf-8")
+    (tmp_path / "unfinished").mkdir()
+    assert list_runs(tmp_path) == ["2026-02-01_b", "2026-01-01_a"]
+    summary, header, rows = load_run(tmp_path, "2026-01-01_a")
+    assert summary == "# 2026-01-01_a"
+    assert header == ["qid", "mrr"]
+    assert rows == [["q001", "1.0"]]
+    with pytest.raises(ValueError, match="no run"):
+        load_run(tmp_path, "../etc")

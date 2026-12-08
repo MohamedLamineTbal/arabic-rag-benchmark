@@ -1,0 +1,205 @@
+"""What the app does, without any user-interface code, so it can be tested on its own.
+
+The question tab only saves what the person typed and ticked; nothing here writes
+or changes questions or relevance labels by itself.
+"""
+
+import csv
+import importlib.util
+import json
+import logging
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from arag.config import Config
+from arag.eval.qrels import CATEGORIES, Question, check_questions, load_questions
+from arag.ingest.pipeline import passages_path
+from arag.passages import Passage, read_passages
+from arag.retrievers.base import Retriever
+from arag.retrievers.dense import Encoder
+from arag.retrievers.factory import build_retriever, shared_encoder, uses_dense
+
+logger = logging.getLogger(__name__)
+
+QID_NUMBER = re.compile(r"^q(\d+)$")
+
+
+@dataclass(frozen=True)
+class ResultRow:
+    """One retrieved passage as the app shows it."""
+
+    rank: int
+    score: float
+    passage: Passage
+
+
+def dense_installed() -> bool:
+    """True when the optional embedding libraries are installed."""
+    return importlib.util.find_spec("sentence_transformers") is not None
+
+
+class SearchService:
+    """Builds each configured system once, on first use, and searches with it."""
+
+    def __init__(self, cfg: Config, encoder: Encoder | None = None) -> None:
+        """Load the passages; retrievers are built when first searched.
+
+        Args:
+            cfg: the experiment config.
+            encoder: embedding model override (tests pass a fake).
+
+        Raises:
+            FileNotFoundError: when ingestion has not been run.
+        """
+        path = passages_path(cfg)
+        if not path.is_file():
+            raise FileNotFoundError(f"{path} not found; run `arag ingest` first")
+        self.cfg = cfg
+        self.passages = read_passages(path)
+        self.by_id = {p.passage_id: p for p in self.passages}
+        self._encoder = encoder
+        self._retrievers: dict[str, Retriever] = {}
+
+    def systems(self) -> list[str]:
+        """Return the names of the systems that can run here."""
+        can_embed = self._encoder is not None or dense_installed()
+        return [
+            s.name for s in self.cfg.evaluation.systems if can_embed or not uses_dense(s, self.cfg)
+        ]
+
+    def _retriever(self, name: str) -> Retriever:
+        if name not in self._retrievers:
+            system = next(s for s in self.cfg.evaluation.systems if s.name == name)
+            if self._encoder is None and uses_dense(system, self.cfg):
+                self._encoder = shared_encoder([system], self.cfg)
+            self._retrievers[name] = build_retriever(system, self.passages, self.cfg, self._encoder)
+        return self._retrievers[name]
+
+    def search(self, query: str, systems: list[str], k: int) -> dict[str, list[ResultRow]]:
+        """Search the query with each named system.
+
+        Args:
+            query: the question.
+            systems: system names from `systems()`.
+            k: how many passages per system.
+
+        Returns:
+            Rows per system, best first; empty lists for an empty query.
+        """
+        unknown = sorted(set(systems) - set(self.systems()))
+        if unknown:
+            raise ValueError(f"unknown or unavailable systems: {unknown}")
+        if not query.strip():
+            return {name: [] for name in systems}
+        return {
+            name: [
+                ResultRow(h.rank, h.score, self.by_id[h.passage_id])
+                for h in self._retriever(name).search(query, k)
+            ]
+            for name in systems
+        }
+
+
+def suggest_qid(questions_path: Path) -> str:
+    """Return the next free id of the form q001, q002, ... for the questions file."""
+    numbers = [0]
+    if questions_path.is_file():
+        questions, _ = load_questions(questions_path)
+        for q in questions:
+            match = QID_NUMBER.match(q.qid)
+            if match:
+                numbers.append(int(match.group(1)))
+    return f"q{max(numbers) + 1:03d}"
+
+
+def save_question(
+    questions_path: Path,
+    passage_ids: set[str],
+    qid: str,
+    question: str,
+    category: str,
+    relevant: list[str],
+    notes: str,
+) -> list[str]:
+    """Append one question the person wrote, if it and the whole file stay valid.
+
+    Nothing is written when there is any problem.
+
+    Args:
+        questions_path: the questions JSONL file (created if missing).
+        passage_ids: ids of the current passages.
+        qid: the question id.
+        question: the question text, as typed.
+        category: one of the fixed categories.
+        relevant: passage ids the person marked as answering it.
+        notes: optional notes.
+
+    Returns:
+        The problems found; empty when the question was saved.
+    """
+    try:
+        new = Question.model_validate(
+            {
+                "qid": qid.strip(),
+                "question": question.strip(),
+                "category": category,
+                "relevant": relevant,
+                "notes": notes.strip(),
+            }
+        )
+    except ValueError as exc:
+        return [str(exc)]
+    existing: list[Question] = []
+    if questions_path.is_file():
+        existing, problems = load_questions(questions_path)
+        if problems:
+            return ["fix the questions file first:", *problems]
+    problems = check_questions([*existing, new], passage_ids)
+    if problems:
+        return problems
+    questions_path.parent.mkdir(parents=True, exist_ok=True)
+    needs_newline = (
+        questions_path.is_file()
+        and questions_path.stat().st_size > 0
+        and not questions_path.read_bytes().endswith(b"\n")
+    )
+    with questions_path.open("a", encoding="utf-8") as f:
+        if needs_newline:
+            f.write("\n")
+        f.write(json.dumps(new.model_dump(), ensure_ascii=False) + "\n")
+    return []
+
+
+def category_counts(questions_path: Path) -> dict[str, int]:
+    """Return how many questions each category has so far."""
+    counts = dict.fromkeys(CATEGORIES, 0)
+    if questions_path.is_file():
+        for q in load_questions(questions_path)[0]:
+            counts[q.category] += 1
+    return counts
+
+
+def list_runs(results_dir: Path) -> list[str]:
+    """Return run ids that have a summary, newest first."""
+    if not results_dir.is_dir():
+        return []
+    runs = [p.name for p in results_dir.iterdir() if (p / "summary.md").is_file()]
+    return sorted(runs, reverse=True)
+
+
+def load_run(results_dir: Path, run_id: str) -> tuple[str, list[str], list[list[str]]]:
+    """Return a run's summary Markdown and its per-query table (header, rows).
+
+    Raises:
+        ValueError: when `run_id` is not a run folder in `results_dir`.
+    """
+    if run_id not in list_runs(results_dir):
+        raise ValueError(f"no run {run_id!r} in {results_dir}")
+    run_dir = results_dir / run_id
+    summary = (run_dir / "summary.md").read_text(encoding="utf-8")
+    with (run_dir / "per_query.csv").open(encoding="utf-8", newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader, [])
+        rows = list(reader)
+    return summary, header, rows
