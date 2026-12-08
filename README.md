@@ -88,6 +88,7 @@ uv run arag ingest -c configs/default.yaml           # about 2 s -> 597 passages
 uv run arag search -c configs/default.yaml --system hybrid "ما مدة فترة التجربة؟"
 uv run arag evaluate -c configs/default.yaml --name default   # needs questions.jsonl
 uv run arag evaluate -c configs/normalization_ablation.yaml --name ablation
+uv run arag evaluate -c configs/embedding_models.yaml --name embeddings  # e5 vs BGE-M3
 ```
 
 The first dense run embeds all passages (about 75 s on a 4-core CPU); later runs reuse

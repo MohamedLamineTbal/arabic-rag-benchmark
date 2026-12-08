@@ -14,3 +14,7 @@ models are a config change and a separate experiment.
 
 The model is pinned to a hub commit (`retrieval.dense.revision`), which is also part
 of the embedding cache key, so a model update on the hub cannot change results silently.
+
+Other models are compared as experiments (`retrieval.dense_variants`): BGE-M3 (568M
+parameters, 1024 dimensions, MIT) in `configs/embedding_models.yaml`. The default stays
+e5-small until the comparison shows a difference with confidence intervals.

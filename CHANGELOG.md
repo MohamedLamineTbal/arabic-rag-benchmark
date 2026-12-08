@@ -2,6 +2,12 @@
 
 All notable changes. Dates are when a step is merged into `main`.
 
+## Unreleased: embedding models
+
+- Several embedding models in one config (`retrieval.dense_variants`, per-system
+  `dense_model`), each pinned, cached and loaded once per run.
+- `configs/embedding_models.yaml`: multilingual-e5-small vs BGE-M3, dense and hybrid (#7).
+
 ## Unreleased: reranking
 
 - `rerank` retriever: a multilingual cross-encoder rescores the top 50 candidates of
