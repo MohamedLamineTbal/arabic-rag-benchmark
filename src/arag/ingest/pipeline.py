@@ -91,7 +91,7 @@ def ingest_document(doc: Document, cfg: Config) -> tuple[list[Passage], Document
         for flag in quality.flags:
             found = examples.setdefault(flag, [])
             if len(found) < cfg.quality.report_examples:
-                found.append((number, " ".join(text.split())[:160]))
+                found.append((number, " ".join(text.split())[:160].rstrip()))
     report = DocumentReport(
         doc=doc,
         pages=len(pages),
