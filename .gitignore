@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+
+# Tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Data and results: reproducible, never committed
+data/raw/*
+!data/raw/.gitkeep
+!data/raw/SOURCES.md
+data/processed/*
+!data/processed/.gitkeep
+results/*
+!results/.gitkeep
+
+# Secrets and local files
+.env
+.env.*
+*.local.*
+.DS_Store
