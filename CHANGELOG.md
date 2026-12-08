@@ -2,6 +2,15 @@
 
 All notable changes. Dates are when a step is merged into `main`.
 
+## Unreleased: cross-lingual gap
+
+- Optional `pair` field in the questions file: an `ar_to_en` or `en_to_ar` question
+  names a `simple_ar` twin asking the same fact; `validate-questions` checks the pairs.
+- Every run reports, per system and direction, cross-lingual minus same-language on
+  twin pairs with seeded paired bootstrap intervals, in `metrics.json`
+  (`cross_lingual_gap`) and `summary.md` (decision 014). The measurement waits for the
+  human-written pairs (#10).
+
 ## Unreleased: failure analysis
 
 - Every run writes `failures.md`: each answerable question a system missed in the top

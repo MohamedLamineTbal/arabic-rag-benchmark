@@ -107,7 +107,7 @@ Every evaluation writes `results/<run_id>/` and never overwrites an earlier run:
 |---|---|
 | `run.json` | git commit, uncommitted-changes flag, library versions, seed |
 | `config.yaml` | the exact config used |
-| `metrics.json` | overall and per-category metrics with intervals, comparisons, latency |
+| `metrics.json` | overall and per-category metrics with intervals, comparisons, the cross-lingual gap on twin pairs ([decision 014](docs/decisions/014-cross-lingual-twins.md)), latency |
 | `per_query.csv` | every question × system, with hits, ranks and extraction flags |
 | `summary.md` | readable tables |
 | `failures.md` | every miss in the top 10, with expected vs retrieved passages and cause hints |
