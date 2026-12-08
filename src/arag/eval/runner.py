@@ -1,0 +1,260 @@
+"""Run an evaluation: every system on every question, saved to results/<run_id>/."""
+
+import csv
+import json
+import logging
+import shutil
+import time
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+
+from arag.config import Config
+from arag.eval.bootstrap import Interval, bootstrap_mean, excludes_zero, paired_bootstrap_diff
+from arag.eval.metrics import first_relevant_rank, query_metrics
+from arag.eval.qrels import CATEGORIES, Question, check_questions, load_questions
+from arag.eval.report import render_summary
+from arag.ingest.extract import file_sha256
+from arag.ingest.pipeline import passages_path
+from arag.passages import Passage, read_passages
+from arag.retrievers.base import Retriever
+from arag.retrievers.dense import Encoder
+from arag.retrievers.factory import build_retriever
+from arag.runs import create_run_dir, make_run_id, seed_everything
+
+logger = logging.getLogger(__name__)
+
+TOP_SHOWN = 5
+
+
+class QuestionsError(ValueError):
+    """The questions file is missing or has problems; evaluation does not start."""
+
+
+@dataclass
+class QueryResult:
+    """What one system returned for one question, and how it scored."""
+
+    system: str
+    question: Question
+    ranked: list[str]
+    latency_ms: float
+    metrics: dict[str, float] = field(default_factory=dict)
+
+
+def load_checked_questions(cfg: Config, passages: list[Passage]) -> list[Question]:
+    """Load the questions and stop with every problem listed if any is found.
+
+    Raises:
+        QuestionsError: when the file is missing, empty or invalid.
+    """
+    path = cfg.paths.qrels_path
+    if not path.is_file():
+        raise QuestionsError(f"{path} does not exist; questions are written by a person")
+    questions, problems = load_questions(path)
+    problems += check_questions(questions, {p.passage_id for p in passages})
+    if problems:
+        raise QuestionsError("\n".join(problems))
+    if not questions:
+        raise QuestionsError(f"{path} has no questions")
+    return questions
+
+
+def run_system(
+    name: str, retriever: Retriever, questions: list[Question], top_k: int, ks: list[int]
+) -> list[QueryResult]:
+    """Search every question and score the answerable ones.
+
+    Args:
+        name: the system's name.
+        retriever: the built retriever.
+        questions: all questions, including no_answer ones.
+        top_k: how many passages to retrieve.
+        ks: cut-offs to score.
+
+    Returns:
+        One result per question, in question order.
+    """
+    results = []
+    for q in questions:
+        start = time.perf_counter()
+        hits = retriever.search(q.question, top_k)
+        latency = (time.perf_counter() - start) * 1000.0
+        ranked = [h.passage_id for h in hits]
+        scores = query_metrics(ranked, set(q.relevant), ks) if q.relevant else {}
+        results.append(QueryResult(name, q, ranked, latency, scores))
+    return results
+
+
+def _interval_dict(interval: Interval) -> dict[str, float | int]:
+    return asdict(interval)
+
+
+def summarize(results: dict[str, list[QueryResult]], cfg: Config) -> dict[str, object]:
+    """Aggregate per-query results into intervals per system, category and comparison.
+
+    Every interval uses a generator freshly seeded from the config, so a number
+    does not change when systems are added or reordered.
+
+    Args:
+        results: per-query results keyed by system name.
+        cfg: the experiment config.
+
+    Returns:
+        A JSON-ready summary.
+    """
+    ev = cfg.evaluation
+
+    def rng() -> np.random.Generator:
+        return np.random.default_rng(cfg.seed)
+
+    def interval(values: list[float]) -> dict[str, float | int]:
+        return _interval_dict(bootstrap_mean(values, ev.bootstrap_samples, ev.confidence, rng()))
+
+    systems: dict[str, object] = {}
+    for name, rows in results.items():
+        answerable = [r for r in rows if r.metrics]
+        metric_names = list(answerable[0].metrics) if answerable else []
+        per_category = {
+            cat: {
+                m: interval([r.metrics[m] for r in answerable if r.question.category == cat])
+                for m in metric_names
+            }
+            for cat in CATEGORIES
+            if any(r.question.category == cat for r in answerable)
+        }
+        latencies = [r.latency_ms for r in rows]
+        systems[name] = {
+            "overall": {m: interval([r.metrics[m] for r in answerable]) for m in metric_names},
+            "per_category": per_category,
+            "latency_ms": {
+                "mean": float(np.mean(latencies)),
+                "p95": float(np.percentile(latencies, 95)),
+            },
+        }
+
+    comparisons: dict[str, object] = {}
+    base = [r for r in results[ev.baseline] if r.metrics]
+    for name, rows in results.items():
+        if name == ev.baseline:
+            continue
+        other = [r for r in rows if r.metrics]
+        by_metric = {}
+        for m in base[0].metrics if base else []:
+            diff = paired_bootstrap_diff(
+                [r.metrics[m] for r in base],
+                [r.metrics[m] for r in other],
+                ev.bootstrap_samples,
+                ev.confidence,
+                rng(),
+            )
+            by_metric[m] = {**_interval_dict(diff), "ci_excludes_zero": excludes_zero(diff)}
+        comparisons[name] = by_metric
+
+    questions = next(iter(results.values()))
+    return {
+        "n_questions": len(questions),
+        "n_answerable": sum(1 for r in questions if r.question.relevant),
+        "category_counts": {
+            cat: sum(1 for r in questions if r.question.category == cat) for cat in CATEGORIES
+        },
+        "baseline": ev.baseline,
+        "headline_metric": ev.headline_metric,
+        "confidence": ev.confidence,
+        "bootstrap_samples": ev.bootstrap_samples,
+        "systems": systems,
+        "comparisons_vs_baseline": comparisons,
+    }
+
+
+def write_per_query(
+    path: Path, results: dict[str, list[QueryResult]], passages: dict[str, Passage]
+) -> None:
+    """Write one CSV row per system and question, with what was retrieved and why it may fail.
+
+    Rows are never dropped: no_answer questions and misses are kept.
+    """
+    metric_names = sorted({m for rows in results.values() for r in rows for m in r.metrics})
+    columns = [
+        "system", "qid", "category", "question", "relevant", "first_relevant_rank",
+        "top_hits", "top1_lang", "top1_flags", "relevant_langs", "relevant_flags",
+        "latency_ms", *metric_names,
+    ]  # fmt: skip
+    with path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=columns)
+        writer.writeheader()
+        for rows in results.values():
+            for r in rows:
+                relevant = [passages[pid] for pid in r.question.relevant]
+                top1 = passages[r.ranked[0]] if r.ranked else None
+                rank = first_relevant_rank(r.ranked, set(r.question.relevant))
+                writer.writerow(
+                    {
+                        "system": r.system,
+                        "qid": r.question.qid,
+                        "category": r.question.category,
+                        "question": r.question.question,
+                        "relevant": " ".join(r.question.relevant),
+                        "first_relevant_rank": "" if rank is None else rank,
+                        "top_hits": " ".join(r.ranked[:TOP_SHOWN]),
+                        "top1_lang": top1.lang if top1 else "",
+                        "top1_flags": " ".join(top1.flags) if top1 else "",
+                        "relevant_langs": " ".join(sorted({p.lang for p in relevant})),
+                        "relevant_flags": " ".join(sorted({f for p in relevant for f in p.flags})),
+                        "latency_ms": f"{r.latency_ms:.2f}",
+                        **{m: f"{r.metrics[m]:.6f}" for m in r.metrics},
+                    }
+                )
+
+
+def evaluate(cfg: Config, config_path: Path, name: str, encoder: Encoder | None = None) -> Path:
+    """Evaluate every configured system and write the run folder.
+
+    Args:
+        cfg: the loaded config.
+        config_path: the YAML file, copied into the run folder unchanged.
+        name: a short name for the run id.
+        encoder: embedding model override (tests pass a fake).
+
+    Returns:
+        The run folder with run.json, config.yaml, metrics.json, per_query.csv and
+        summary.md.
+
+    Raises:
+        QuestionsError: when the questions file is missing or invalid.
+        FileNotFoundError: when ingestion has not been run.
+    """
+    seed_everything(cfg.seed)
+    passages_file = passages_path(cfg)
+    if not passages_file.is_file():
+        raise FileNotFoundError(f"{passages_file} not found; run `arag ingest` first")
+    passages = read_passages(passages_file)
+    questions = load_checked_questions(cfg, passages)
+
+    results: dict[str, list[QueryResult]] = {}
+    index_seconds: dict[str, float] = {}
+    for system in cfg.evaluation.systems:
+        start = time.perf_counter()
+        retriever = build_retriever(system, passages, cfg, encoder)
+        index_seconds[system.name] = time.perf_counter() - start
+        logger.info("Built %s in %.1fs", system.name, index_seconds[system.name])
+        results[system.name] = run_system(
+            system.name, retriever, questions, cfg.retrieval.top_k, cfg.evaluation.ks
+        )
+
+    run_id = make_run_id(name, datetime.now())
+    run_dir = create_run_dir(cfg.paths.results_dir, run_id, cfg.seed, f"evaluate {config_path}")
+    shutil.copyfile(config_path, run_dir / "config.yaml")
+    summary = summarize(results, cfg)
+    summary["run_id"] = run_id
+    summary["index_seconds"] = index_seconds
+    summary["inputs_sha256"] = {
+        "passages": file_sha256(passages_file),
+        "questions": file_sha256(cfg.paths.qrels_path),
+    }
+    (run_dir / "metrics.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    write_per_query(run_dir / "per_query.csv", results, {p.passage_id: p for p in passages})
+    (run_dir / "summary.md").write_text(render_summary(summary), encoding="utf-8")
+    return run_dir

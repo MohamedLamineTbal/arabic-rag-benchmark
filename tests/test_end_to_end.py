@@ -1,0 +1,148 @@
+"""End to end on the fixture PDFs: ingest, label, evaluate, check the run folder.
+
+The questions below are test data for the pipeline, not benchmark questions:
+the benchmark's questions are written by a person in data/qrels/questions.jsonl.
+"""
+
+import csv
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from typer.testing import CliRunner
+
+from arag.cli import app
+from arag.config import Config, load_config
+from arag.eval.runner import QuestionsError, evaluate
+from arag.ingest.pipeline import ingest_all
+from arag.passages import Passage
+from tests.conftest import default_config_dict, write_config
+from tests.ingest.test_pipeline import install_fixture_documents
+from tests.retrievers.helpers import FakeEncoder
+
+
+def _small_chunk_config(tmp_path: Path, systems: list[dict[str, Any]] | None = None) -> Path:
+    data = default_config_dict()
+    data["chunking"].update({"target_words": 14, "overlap_words": 0})
+    data["language"]["min_words"] = 3
+    data["evaluation"]["bootstrap_samples"] = 200
+    if systems is not None:
+        data["evaluation"]["systems"] = systems
+    return write_config(tmp_path, data)
+
+
+def _passage_with(passages: list[Passage], phrase: str) -> str:
+    return next(p.passage_id for p in passages if phrase in p.text)
+
+
+def _write_questions(cfg: Config, passages: list[Passage]) -> None:
+    leave_ar = _passage_with(passages, "إجازة سنوية")
+    leave_en = _passage_with(passages, "annual leave")
+    data_ar = _passage_with(passages, "البيانات الشخصية")
+    rows = [
+        {"qid": "t1", "question": "كم مدة الإجازة السنوية", "category": "simple_ar",
+         "relevant": [leave_ar]},
+        {"qid": "t2", "question": "اجازة سنوية", "category": "spelling_variant",
+         "relevant": [leave_ar]},
+        {"qid": "t3", "question": "annual leave days", "category": "en_to_ar",
+         "relevant": [leave_ar, leave_en]},
+        {"qid": "t4", "question": "حماية البيانات الشخصية للعملاء", "category": "simple_ar",
+         "relevant": [data_ar]},
+        {"qid": "t5", "question": "سعر سهم الشركة في البورصة", "category": "no_answer",
+         "relevant": []},
+    ]  # fmt: skip
+    cfg.paths.qrels_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg.paths.qrels_path.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
+    )
+
+
+def test_full_pipeline_writes_a_complete_run(tmp_path: Path) -> None:
+    config_path = _small_chunk_config(tmp_path)
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    passages, _ = ingest_all(cfg)
+    _write_questions(cfg, passages)
+
+    run_dir = evaluate(cfg, config_path, "e2e", encoder=FakeEncoder())
+
+    assert {p.name for p in run_dir.iterdir()} == {
+        "run.json", "config.yaml", "metrics.json", "per_query.csv", "summary.md"
+    }  # fmt: skip
+    assert (run_dir / "config.yaml").read_bytes() == config_path.read_bytes()
+    metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+    assert metrics["n_questions"] == 5
+    assert metrics["n_answerable"] == 4
+    assert set(metrics["systems"]) == {"bm25", "dense", "hybrid"}
+    assert set(metrics["comparisons_vs_baseline"]) == {"dense", "hybrid"}
+    bm25 = metrics["systems"]["bm25"]
+    assert set(bm25["per_category"]) == {"simple_ar", "spelling_variant", "en_to_ar"}
+
+    with (run_dir / "per_query.csv").open(encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    bm25_rank = {r["qid"]: r["first_relevant_rank"] for r in rows if r["system"] == "bm25"}
+    # Known BM25 failure kept on purpose: the question writes الإجازة السنوية with the
+    # article "ال", the passage إجازة سنوية without it, and there is no Arabic stemming.
+    assert bm25_rank["t1"] == ""
+    assert bm25_rank["t2"] == bm25_rank["t3"] == bm25_rank["t4"] == "1"
+    assert bm25["overall"]["hit@10"]["mean"] == 0.75
+    assert len(rows) == 3 * 5  # every system, every question, no_answer included
+    no_answer = [r for r in rows if r["category"] == "no_answer"]
+    assert all(r["recall@5"] == "" for r in no_answer)
+    assert "Overall" in (run_dir / "summary.md").read_text(encoding="utf-8")
+
+
+def test_runs_are_never_overwritten(tmp_path: Path) -> None:
+    config_path = _small_chunk_config(tmp_path, [{"name": "bm25", "retriever": "bm25"}])
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    passages, _ = ingest_all(cfg)
+    _write_questions(cfg, passages)
+    first = evaluate(cfg, config_path, "same")
+    second = evaluate(cfg, config_path, "same2")
+    assert first != second
+    assert first.exists()
+
+
+def test_invalid_questions_stop_the_run(tmp_path: Path) -> None:
+    config_path = _small_chunk_config(tmp_path, [{"name": "bm25", "retriever": "bm25"}])
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    ingest_all(cfg)
+    cfg.paths.qrels_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg.paths.qrels_path.write_text(
+        '{"qid": "x", "question": "q", "category": "simple_ar", "relevant": ["missing"]}\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(QuestionsError, match="unknown passage ids"):
+        evaluate(cfg, config_path, "bad")
+    assert not cfg.paths.results_dir.exists() or not any(cfg.paths.results_dir.iterdir())
+
+
+def test_cli_from_download_folder_to_results(tmp_path: Path) -> None:
+    systems = [
+        {"name": "bm25", "retriever": "bm25"},
+        {"name": "bm25_no_alef", "retriever": "bm25", "normalization": {"alef": False}},
+    ]
+    config_path = _small_chunk_config(tmp_path, systems)
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    runner = CliRunner()
+    c = ["--config", str(config_path)]
+
+    assert runner.invoke(app, ["ingest", *c]).exit_code == 0
+    passages, _ = ingest_all(cfg)
+    _write_questions(cfg, passages)
+    result = runner.invoke(app, ["validate-questions", *c])
+    assert result.exit_code == 0, result.output
+    assert "5 questions: valid" in result.output
+
+    result = runner.invoke(app, ["search", *c, "الإجازة السنوية", "--k", "2"])
+    assert result.exit_code == 0
+    assert "#1 " in result.output
+
+    result = runner.invoke(app, ["evaluate", *c, "--name", "cli"])
+    assert result.exit_code == 0, result.output
+    assert "bm25_no_alef" in result.output
+    assert "results ->" in result.output

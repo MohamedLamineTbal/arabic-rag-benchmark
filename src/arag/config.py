@@ -136,6 +136,7 @@ class EvaluationConfig(StrictModel):
     ks: list[int] = Field(min_length=1)
     bootstrap_samples: int = Field(gt=0)
     confidence: float = Field(gt=0.0, lt=1.0)
+    headline_metric: str = Field(pattern=r"^(recall|hit|mrr|ndcg)@[0-9]+$")
 
     @model_validator(mode="after")
     def _check_systems(self) -> Self:
@@ -146,6 +147,8 @@ class EvaluationConfig(StrictModel):
             raise ValueError(f"baseline {self.baseline!r} is not one of the systems {names}")
         if any(k <= 0 for k in self.ks):
             raise ValueError("every k in ks must be positive")
+        if int(self.headline_metric.split("@")[1]) not in self.ks:
+            raise ValueError(f"headline_metric {self.headline_metric!r} uses a k not in ks")
         return self
 
 

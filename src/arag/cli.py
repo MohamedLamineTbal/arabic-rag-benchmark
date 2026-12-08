@@ -8,9 +8,13 @@ import typer
 
 from arag.config import Config, load_config
 from arag.documents import load_documents
+from arag.eval.qrels import check_questions, load_questions
+from arag.eval.runner import QuestionsError, evaluate
 from arag.ingest.download import download_all
 from arag.ingest.pipeline import ingest_all, passages_path
 from arag.ingest.report import render_report
+from arag.passages import Passage, read_passages
+from arag.retrievers.factory import build_retriever
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -69,3 +73,81 @@ def ingest(config: ConfigOption) -> None:
     cfg.paths.report_path.write_text(render_report(reports), encoding="utf-8")
     typer.echo(f"{len(passages)} passages -> {passages_path(cfg)}")
     typer.echo(f"report -> {cfg.paths.report_path}")
+
+
+def _passages(cfg: Config) -> list[Passage]:
+    path = passages_path(cfg)
+    if not path.is_file():
+        typer.echo(f"{path} not found; run `arag ingest` first", err=True)
+        raise typer.Exit(code=1)
+    return read_passages(path)
+
+
+@app.command()
+def validate_questions(config: ConfigOption) -> None:
+    """Check the human-written questions file against the current passages."""
+    cfg = _load(config)
+    path = cfg.paths.qrels_path
+    if not path.is_file():
+        typer.echo(f"{path} does not exist yet", err=True)
+        raise typer.Exit(code=1)
+    questions, problems = load_questions(path)
+    problems += check_questions(questions, {p.passage_id for p in _passages(cfg)})
+    for problem in problems:
+        typer.echo(problem)
+    if problems:
+        raise typer.Exit(code=1)
+    typer.echo(f"{len(questions)} questions: valid")
+
+
+@app.command()
+def search(
+    config: ConfigOption,
+    query: Annotated[str, typer.Argument(help="The question to search for.")],
+    system: Annotated[str, typer.Option(help="A system name from the config.")] = "bm25",
+    k: Annotated[int, typer.Option(help="How many passages to show.")] = 5,
+) -> None:
+    """Show the passages a system retrieves, to help a person write and label questions."""
+    cfg = _load(config)
+    chosen = next((s for s in cfg.evaluation.systems if s.name == system), None)
+    if chosen is None:
+        names = [s.name for s in cfg.evaluation.systems]
+        typer.echo(f"unknown system {system!r}; choose one of {names}", err=True)
+        raise typer.Exit(code=2)
+    passages = _passages(cfg)
+    by_id = {p.passage_id: p for p in passages}
+    for hit in build_retriever(chosen, passages, cfg).search(query, k):
+        p = by_id[hit.passage_id]
+        flags = f" flags={','.join(p.flags)}" if p.flags else ""
+        typer.echo(f"\n#{hit.rank} {p.passage_id} score={hit.score:.3f} lang={p.lang}{flags}")
+        typer.echo(f"   pages {p.page_start}-{p.page_end}: {p.text[:300]}")
+
+
+@app.command()
+def show(
+    config: ConfigOption,
+    passage_id: Annotated[str, typer.Argument(help="A passage id, e.g. pdpl_en-0003.")],
+) -> None:
+    """Print one passage in full."""
+    cfg = _load(config)
+    found = next((p for p in _passages(cfg) if p.passage_id == passage_id), None)
+    if found is None:
+        typer.echo(f"no passage {passage_id!r}", err=True)
+        raise typer.Exit(code=1)
+    typer.echo(found.model_dump_json(indent=2))
+
+
+@app.command(name="evaluate")
+def evaluate_command(
+    config: ConfigOption,
+    name: Annotated[str, typer.Option(help="Short run name used in the run id.")] = "run",
+) -> None:
+    """Evaluate every configured system and write results/<run_id>/."""
+    cfg = _load(config)
+    try:
+        run_dir = evaluate(cfg, config, name)
+    except (QuestionsError, FileNotFoundError) as exc:
+        typer.echo(f"Cannot evaluate:\n{exc}", err=True)
+        raise typer.Exit(code=1) from None
+    typer.echo((run_dir / "summary.md").read_text(encoding="utf-8"))
+    typer.echo(f"results -> {run_dir}")
