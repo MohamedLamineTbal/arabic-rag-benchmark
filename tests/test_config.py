@@ -125,6 +125,14 @@ def test_generation_section_is_optional_and_resolves_the_prompt(tmp_path: Path) 
     config = load_config(write_config(tmp_path, _with_generation()))
     assert config.generation is not None
     assert config.generation.prompt_file == tmp_path / "prompts" / "answer_v1.yaml"
+    assert config.generation.judge is not None
+    assert config.generation.judge.prompt_file == tmp_path / "prompts" / "judge_v1.yaml"
+
+
+def test_judge_is_optional(tmp_path: Path) -> None:
+    config = load_config(write_config(tmp_path, _with_generation(judge=None)))
+    assert config.generation is not None
+    assert config.generation.judge is None
 
 
 def test_generation_prompt_path_may_be_absolute(tmp_path: Path) -> None:
