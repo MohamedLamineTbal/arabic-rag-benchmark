@@ -2,6 +2,19 @@
 
 All notable changes. Dates are when a step is merged into `main`.
 
+## Unreleased: answer generation
+
+- Claude through the Anthropic API writes answers (decision 015): optional `llm` extra
+  (`make install-llm`), key from `ANTHROPIC_API_KEY`, model and effort in the config, no
+  temperature (the API rejects it). Every reply is cached on disk by model and request
+  hash (#11).
+- `src/arag/generate/`: a `Generator` interface, answers as claims citing passage ids, or
+  an abstention; reply problems are listed, never repaired. Versioned prompt in
+  `prompts/answer_v1.yaml`; answers in the question's language (decision 016).
+- `arag ask`, `answers.jsonl` and an "Answers" table in each run with a `generation`
+  section, and a cited answer above the passages in the app's search page.
+  `configs/generation.yaml` answers from bm25 and hybrid_rerank passages (#12).
+
 ## Unreleased: failure analysis
 
 - Every run writes `failures.md`: each answerable question a system missed in the top
