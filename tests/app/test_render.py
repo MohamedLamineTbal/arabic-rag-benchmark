@@ -1,5 +1,5 @@
 from arag.app.logic import ResultRow
-from arag.app.render import render_results
+from arag.app.render import render_answers, render_results
 from arag.passages import Passage
 
 
@@ -28,3 +28,18 @@ def test_render_shows_flags_pages_and_truncates() -> None:
 
 def test_render_empty() -> None:
     assert "No passages found" in render_results("dense", [], 600)
+
+
+def test_answers_show_title_and_page_only() -> None:
+    out = render_answers([row("الأجر <b>", ["swapped_lam_alef"])], {"d": "Labor Law"}, 600)
+    assert "Labor Law" in out
+    assert "Page 2–3" in out
+    assert "&lt;b&gt;" in out
+    assert 'dir="auto"' in out
+    for detail in ("d-p1", "score", "swapped", "letters swapped", "ar ·"):
+        assert detail not in out
+
+
+def test_answers_fall_back_to_doc_id_and_handle_no_results() -> None:
+    assert ">d<" in render_answers([row("x", [])], {}, 600)
+    assert "No matching passages" in render_answers([], {}, 600)

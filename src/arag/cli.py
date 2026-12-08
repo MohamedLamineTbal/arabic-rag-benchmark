@@ -174,4 +174,4 @@ def app_command(
     except FileNotFoundError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from None
-    build_app(service).launch(server_port=port, share=share)
+    build_app(service).launch(server_port=port, share=share, footer_links=[])

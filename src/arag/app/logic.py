@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from arag.config import Config
+from arag.documents import load_documents
 from arag.eval.qrels import CATEGORIES, Question, check_questions, load_questions
 from arag.ingest.pipeline import passages_path
 from arag.passages import Passage, read_passages
@@ -58,6 +59,9 @@ class SearchService:
         self.cfg = cfg
         self.passages = read_passages(path)
         self.by_id = {p.passage_id: p for p in self.passages}
+        csv_path = cfg.paths.documents_csv
+        documents = load_documents(csv_path) if csv_path.is_file() else []
+        self.titles = {d.doc_id: d.title for d in documents}
         self._encoder = encoder
         self._retrievers: dict[str, Retriever] = {}
 
@@ -67,6 +71,15 @@ class SearchService:
         return [
             s.name for s in self.cfg.evaluation.systems if can_embed or not uses_dense(s, self.cfg)
         ]
+
+    def user_system(self) -> str:
+        """Return the system end users search with: the configured one if it can run here."""
+        available = self.systems()
+        wanted = self.cfg.app.search_system if self.cfg.app else self.cfg.evaluation.baseline
+        if wanted in available:
+            return wanted
+        logger.warning("%s cannot run here; searching with %s instead", wanted, available[0])
+        return available[0]
 
     def _retriever(self, name: str) -> Retriever:
         if name not in self._retrievers:

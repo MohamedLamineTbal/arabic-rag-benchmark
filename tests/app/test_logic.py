@@ -124,3 +124,27 @@ def test_list_and_load_runs(tmp_path: Path) -> None:
     assert rows == [["q001", "1.0"]]
     with pytest.raises(ValueError, match="no run"):
         load_run(tmp_path, "../etc")
+
+
+def test_user_system_is_configured_one(service: SearchService) -> None:
+    assert service.cfg.app is not None
+    assert service.user_system() == service.cfg.app.search_system
+
+
+def test_user_system_falls_back_when_dense_missing(tmp_config: Config) -> None:
+    write_passages(corpus(), passages_path(tmp_config))
+    service = SearchService(tmp_config)
+    service.systems = lambda: ["bm25"]  # type: ignore[method-assign]
+    assert service.user_system() == "bm25"
+
+
+def test_titles_come_from_documents_csv(tmp_config: Config) -> None:
+    write_passages(corpus(), passages_path(tmp_config))
+    csv_path = tmp_config.paths.documents_csv
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    csv_path.write_text(
+        "doc_id,file,type,lang,pair_id,publisher,title,url,notes\n"
+        "d,d.pdf,law,ar,,Pub,Labor Law,https://example.org/d.pdf,\n",
+        encoding="utf-8",
+    )
+    assert SearchService(tmp_config).titles == {"d": "Labor Law"}

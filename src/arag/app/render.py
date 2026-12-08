@@ -45,3 +45,33 @@ def render_results(system: str, rows: list[ResultRow], preview_chars: int) -> st
             "</div>"
         )
     return "".join(parts)
+
+
+def render_answers(rows: list[ResultRow], titles: dict[str, str], preview_chars: int) -> str:
+    """Return search results for end users: document, page and text only.
+
+    Args:
+        rows: the results, best first.
+        titles: document title per doc id; the doc id is shown when missing.
+        preview_chars: how much of each passage to show.
+
+    Returns:
+        An HTML fragment.
+    """
+    if not rows:
+        return "<p>No matching passages found. Try other words.</p>"
+    parts = []
+    for row in rows:
+        p = row.passage
+        text = p.text if len(p.text) <= preview_chars else p.text[:preview_chars] + " …"
+        title = titles.get(p.doc_id, p.doc_id)
+        pages = f"Page {p.page_start}" + (f"–{p.page_end}" if p.page_end != p.page_start else "")
+        parts.append(
+            '<div style="border:1px solid #e4e4e7;border-radius:10px;padding:12px 14px;'
+            'margin:10px 0">'
+            f'<div style="font-weight:600">{html.escape(title)}</div>'
+            f'<div style="color:#71717a;font-size:0.9em">{pages}</div>'
+            f'<div dir="auto" style="margin-top:8px;line-height:1.8">{html.escape(text)}</div>'
+            "</div>"
+        )
+    return "".join(parts)

@@ -14,3 +14,13 @@ def test_build_app(tmp_config: Config) -> None:
     write_passages(corpus(), passages_path(tmp_config))
     app = build_app(SearchService(tmp_config, encoder=FakeEncoder()))
     assert isinstance(app, gr.Blocks)
+
+
+def test_build_app_needs_app_section(tmp_config: Config) -> None:
+    pytest.importorskip("gradio")
+    from arag.app.ui import build_app
+
+    write_passages(corpus(), passages_path(tmp_config))
+    cfg = tmp_config.model_copy(update={"app": None})
+    with pytest.raises(ValueError, match="app"):
+        build_app(SearchService(cfg, encoder=FakeEncoder()))
