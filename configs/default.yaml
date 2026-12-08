@@ -30,6 +30,7 @@ cleaning:
   remove_headers_footers: true
   header_footer_min_page_share: 0.5  # a line on more than half the pages is a header/footer
   header_footer_min_pages: 4         # documents shorter than this keep every line
+  header_footer_edge_lines: 3        # only the first/last 3 lines of a page can be headers/footers
   rejoin_hyphenated: true
 
 chunking:

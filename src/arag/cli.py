@@ -9,6 +9,8 @@ import typer
 from arag.config import Config, load_config
 from arag.documents import load_documents
 from arag.ingest.download import download_all
+from arag.ingest.pipeline import ingest_all, passages_path
+from arag.ingest.report import render_report
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -52,3 +54,18 @@ def download(config: ConfigOption) -> None:
         typer.echo(f"{r.status:<11} {r.file}  {r.detail}".rstrip())
     if any(r.status == "failed" for r in results):
         raise typer.Exit(code=1)
+
+
+@app.command()
+def ingest(config: ConfigOption) -> None:
+    """Extract, check, clean and chunk the PDFs into passages; write the ingestion report."""
+    cfg = _load(config)
+    try:
+        passages, reports = ingest_all(cfg)
+    except FileNotFoundError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from None
+    cfg.paths.report_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg.paths.report_path.write_text(render_report(reports), encoding="utf-8")
+    typer.echo(f"{len(passages)} passages -> {passages_path(cfg)}")
+    typer.echo(f"report -> {cfg.paths.report_path}")

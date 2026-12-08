@@ -52,6 +52,7 @@ class CleaningConfig(StrictModel):
     remove_headers_footers: bool
     header_footer_min_page_share: float = Share
     header_footer_min_pages: int = Field(ge=2)
+    header_footer_edge_lines: int = Field(ge=1)
     rejoin_hyphenated: bool
 
 

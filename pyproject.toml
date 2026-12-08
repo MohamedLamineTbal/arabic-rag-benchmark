@@ -35,6 +35,8 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "ANN", "RUF", "PTH", "T20"]
+# Arabic text is the subject of this project: letters that look like Latin ones are intended.
+ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.per-file-ignores]
 "src/arag/cli.py" = ["B008"]
