@@ -121,6 +121,10 @@ tests/             # mirrors src/; fixture PDFs in tests/fixtures/pdfs/
   tested, results, related issue.
 - Don't push, open PRs or merge unless the owner asks.
 - Every bug fix adds a test that fails without the fix.
+- Snapshot tests (`tests/snapshots/`) hold the expected ingestion and retrieval output
+  on the fixture PDFs. Update them only on purpose (`UPDATE_SNAPSHOTS=1 uv run pytest
+  tests/test_snapshots.py`) and explain the diff in the PR.
+- Coverage must stay above `fail_under` in `pyproject.toml`; raise it, never lower it.
 
 ## Automation layers
 

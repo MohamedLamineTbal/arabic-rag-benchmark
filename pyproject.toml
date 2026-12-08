@@ -52,6 +52,16 @@ python_version = "3.12"
 module = ["gradio", "rank_bm25", "torch", "sentence_transformers", "pdfplumber", "fitz", "pymupdf"]
 ignore_missing_imports = true
 
+[tool.coverage.run]
+source = ["arag"]
+branch = true
+
+[tool.coverage.report]
+# Measured without the optional extras, as in CI (the Gradio UI is not importable there).
+# Raise it as coverage grows; never lower it to make a change pass.
+fail_under = 86
+skip_covered = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["slow: needs network, real PDFs or model downloads"]
@@ -62,6 +72,7 @@ dev = [
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
     "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
     "types-pyyaml>=6.0.12.20261206",
 ]
