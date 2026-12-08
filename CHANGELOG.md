@@ -2,6 +2,16 @@
 
 All notable changes. Dates are when a step is merged into `main`.
 
+## Unreleased: chunking strategies
+
+- `chunking.strategy`: `sentences` (as before) or `articles` (never cross a legal
+  article; table-of-contents lines and references such as "Article (10) of this Law"
+  are not article starts).
+- One passages file per chunking: `data/processed/passages_<tag>.jsonl`.
+- `evaluation.labels`: score the human labels on another chunking by text overlap,
+  without editing them (decision 009). Metrics accept groups of passages.
+- `configs/chunking_small.yaml` (150 words) and `configs/chunking_articles.yaml` (#8).
+
 ## Unreleased: embedding models
 
 - Several embedding models in one config (`retrieval.dense_variants`, per-system

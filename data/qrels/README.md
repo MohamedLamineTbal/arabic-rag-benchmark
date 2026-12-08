@@ -16,7 +16,7 @@ One JSON object per line:
 | `qid` | Unique id: letters, digits, `_` or `-` |
 | `question` | The question as a user would type it |
 | `category` | One of the fixed categories below |
-| `relevant` | Ids of every passage that answers it; `[]` only for `no_answer` |
+| `relevant` | Ids of every passage that answers it; `[]` only for `no_answer`. Ids come from the default chunking (`configs/default.yaml`) |
 | `notes` | Optional: article number, why it is hard, the expected answer |
 
 Categories: `simple_ar`, `ar_to_en`, `en_to_ar`, `mixed_lang`, `spelling_variant`,

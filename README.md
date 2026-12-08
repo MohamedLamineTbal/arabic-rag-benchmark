@@ -49,7 +49,7 @@ flowchart LR
     A[documents.csv] -->|arag download| B[PDFs in data/raw]
     B -->|arag ingest| C[pages + quality flags]
     C --> D[clean + chunk + language tag]
-    D --> E[passages.jsonl]
+    D --> E[passages_TAG.jsonl]
     E --> F[BM25]
     E --> G[Dense e5]
     F --> H[Hybrid RRF]
@@ -89,7 +89,14 @@ uv run arag search -c configs/default.yaml --system hybrid "ما مدة فترة
 uv run arag evaluate -c configs/default.yaml --name default   # needs questions.jsonl
 uv run arag evaluate -c configs/normalization_ablation.yaml --name ablation
 uv run arag evaluate -c configs/embedding_models.yaml --name embeddings  # e5 vs BGE-M3
+uv run arag ingest -c configs/chunking_articles.yaml  # after the default ingest
+uv run arag evaluate -c configs/chunking_articles.yaml --name articles
 ```
+
+Each chunking writes its own `data/processed/passages_<tag>.jsonl`. Question labels
+refer to the default chunking; the chunking configs map them onto their own passages
+by shared text ([decision 009](docs/decisions/009-labels-across-chunkings.md)), so
+ingest `configs/default.yaml` first.
 
 The first dense run embeds all passages (about 75 s on a 4-core CPU); later runs reuse
 the cached embeddings. Without `make install-dense`, BM25 works on its own.
