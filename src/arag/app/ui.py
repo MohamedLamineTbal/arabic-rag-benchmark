@@ -24,6 +24,7 @@ from arag.eval.qrels import CATEGORIES
 CANDIDATE_SNIPPET = 90
 MAX_K = 20
 SEPARATORS = re.compile(r"[\s,]+")
+TOGGLE_THEME_JS = "() => { document.body.classList.toggle('dark'); }"
 
 
 def build_app(service: SearchService) -> gr.Blocks:
@@ -96,6 +97,10 @@ def build_app(service: SearchService) -> gr.Blocks:
         return summary, gr.update(value=rows, headers=header, visible=True)
 
     with gr.Blocks(title="Document search") as app:
+        with gr.Row():
+            gr.HTML("")
+            theme_button = gr.Button("☀️ / 🌙  Light or dark", size="sm", scale=0)
+            theme_button.click(None, js=TOGGLE_THEME_JS)
         with gr.Tab("Search"):
             gr.Markdown(
                 "# Search the documents\nAsk a question in Arabic or English.  \n"

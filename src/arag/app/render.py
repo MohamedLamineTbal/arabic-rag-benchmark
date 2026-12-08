@@ -38,7 +38,7 @@ def render_results(system: str, rows: list[ResultRow], preview_chars: int) -> st
         )
         pages = f"p. {p.page_start}" + (f"–{p.page_end}" if p.page_end != p.page_start else "")
         parts.append(
-            '<div style="border:1px solid #d4d4d8;border-radius:8px;padding:8px;margin:6px 0">'
+            '<div style="border:1px solid rgba(128,128,128,0.3);border-radius:8px;padding:8px;margin:6px 0">'
             f"<div><b>#{row.rank}</b> <code>{html.escape(p.passage_id)}</code> · "
             f"{p.lang} · {pages} · score {row.score:.3f}{flags}</div>"
             f'<div dir="auto" style="margin-top:6px;line-height:1.7">{html.escape(text)}</div>'
@@ -67,7 +67,7 @@ def render_answers(rows: list[ResultRow], titles: dict[str, str], preview_chars:
         title = titles.get(p.doc_id, p.doc_id)
         pages = f"Page {p.page_start}" + (f"–{p.page_end}" if p.page_end != p.page_start else "")
         parts.append(
-            '<div style="border:1px solid #e4e4e7;border-radius:10px;padding:12px 14px;'
+            '<div style="border:1px solid rgba(128,128,128,0.3);border-radius:10px;padding:12px 14px;'
             'margin:10px 0">'
             f'<div style="font-weight:600">{html.escape(title)}</div>'
             f'<div style="color:#71717a;font-size:0.9em">{pages}</div>'
