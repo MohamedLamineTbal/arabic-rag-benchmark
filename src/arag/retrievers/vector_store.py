@@ -89,7 +89,12 @@ def build_index(
         return NumpyIndex(ids, vectors)
     if store.qdrant is None:  # the config validator already rejects this
         raise ValueError("vector_store.qdrant is not configured")
-    from arag.retrievers.qdrant_index import QdrantIndex, open_client
+    try:
+        from arag.retrievers.qdrant_index import QdrantIndex, open_client
+    except ImportError as exc:
+        raise ImportError(
+            "vector_store.backend qdrant needs the 'qdrant' extra: run `make install-qdrant`"
+        ) from exc
 
     params = store.qdrant
     collection = f"{params.collection_prefix}_{name}"

@@ -1,7 +1,9 @@
+import sys
+
 import numpy as np
 import pytest
 
-from arag.config import VectorStoreConfig
+from arag.config import QdrantConfig, VectorStoreConfig
 from arag.retrievers.vector_store import NumpyIndex, build_index, top_k_from_backend
 
 
@@ -38,6 +40,14 @@ def test_build_index_defaults_to_exact_numpy_search() -> None:
 def test_build_index_rejects_qdrant_without_settings() -> None:
     store = VectorStoreConfig.model_construct(backend="qdrant", qdrant=None)
     with pytest.raises(ValueError, match="not configured"):
+        build_index(["a"], _unit([[1, 0]]), store, "name")
+
+
+def test_build_index_explains_a_missing_qdrant_extra(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "arag.retrievers.qdrant_index", None)  # import fails
+    qdrant = QdrantConfig(collection_prefix="t", upload_batch_size=1, timeout_s=1)
+    store = VectorStoreConfig(backend="qdrant", qdrant=qdrant)
+    with pytest.raises(ImportError, match="make install-qdrant"):
         build_index(["a"], _unit([[1, 0]]), store, "name")
 
 
