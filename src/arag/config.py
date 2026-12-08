@@ -1,0 +1,220 @@
+"""Experiment configuration loaded from YAML into strict pydantic models.
+
+Every field is required, so a config file is a complete record of a run.
+"""
+
+from pathlib import Path
+from typing import Literal, Self
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+Share = Field(ge=0.0, le=1.0)
+RetrieverName = Literal["bm25", "dense", "hybrid"]
+
+
+class StrictModel(BaseModel):
+    """Base model: unknown keys are errors and values cannot change after loading."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class PathsConfig(StrictModel):
+    raw_dir: Path
+    processed_dir: Path
+    cache_dir: Path
+    documents_csv: Path
+    qrels_path: Path
+    results_dir: Path
+    report_path: Path
+
+
+class DownloadConfig(StrictModel):
+    timeout_s: float = Field(gt=0)
+    max_size_mb: float = Field(gt=0)
+    user_agent: str = Field(min_length=1)
+
+
+class ExtractionConfig(StrictModel):
+    extractor: Literal["pymupdf"]
+    nfkc: bool
+
+
+class QualityConfig(StrictModel):
+    empty_max_chars: int = Field(ge=0)
+    reversed_min_matches: int = Field(ge=1)
+    reversed_max_share: float = Share
+    broken_max_share: float = Share
+    report_examples: int = Field(ge=0)
+
+
+class CleaningConfig(StrictModel):
+    remove_headers_footers: bool
+    header_footer_min_page_share: float = Share
+    header_footer_min_pages: int = Field(ge=2)
+    header_footer_edge_lines: int = Field(ge=1)
+    rejoin_hyphenated: bool
+
+
+class ChunkingConfig(StrictModel):
+    target_words: int = Field(gt=0)
+    overlap_words: int = Field(ge=0)
+    max_sentence_words: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _overlap_smaller_than_target(self) -> Self:
+        if self.overlap_words >= self.target_words:
+            raise ValueError("overlap_words must be smaller than target_words")
+        return self
+
+
+class LanguageConfig(StrictModel):
+    mixed_min_share: float = Share
+    min_words: int = Field(ge=0)
+
+
+class NormalizationConfig(StrictModel):
+    """Each Arabic normalization rule, switchable on its own."""
+
+    alef: bool
+    ta_marbuta: bool
+    alef_maqsura: bool
+    diacritics: bool
+    tatweel: bool
+    digits: bool
+
+
+class NormalizationOverride(BaseModel):
+    """Partial normalization settings that replace the global ones for one system."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    alef: bool | None = None
+    ta_marbuta: bool | None = None
+    alef_maqsura: bool | None = None
+    diacritics: bool | None = None
+    tatweel: bool | None = None
+    digits: bool | None = None
+
+
+class BM25Config(StrictModel):
+    k1: float = Field(gt=0)
+    b: float = Share
+
+
+class DenseConfig(StrictModel):
+    model: str = Field(min_length=1)
+    query_prefix: str
+    passage_prefix: str
+    batch_size: int = Field(gt=0)
+    device: str = Field(min_length=1)
+
+
+class HybridConfig(StrictModel):
+    rrf_k: int = Field(gt=0)
+    members: list[Literal["bm25", "dense"]] = Field(min_length=2)
+
+
+class RetrievalConfig(StrictModel):
+    top_k: int = Field(gt=0)
+    bm25: BM25Config
+    dense: DenseConfig
+    hybrid: HybridConfig
+
+
+class SystemConfig(StrictModel):
+    """One retrieval system to evaluate: a retriever plus optional normalization changes."""
+
+    name: str = Field(pattern=r"^[a-z0-9_]+$")
+    retriever: RetrieverName
+    normalization: NormalizationOverride = NormalizationOverride()
+
+
+class EvaluationConfig(StrictModel):
+    systems: list[SystemConfig] = Field(min_length=1)
+    baseline: str
+    ks: list[int] = Field(min_length=1)
+    bootstrap_samples: int = Field(gt=0)
+    confidence: float = Field(gt=0.0, lt=1.0)
+    headline_metric: str = Field(pattern=r"^(recall|hit|mrr|ndcg)@[0-9]+$")
+
+    @model_validator(mode="after")
+    def _check_systems(self) -> Self:
+        names = [s.name for s in self.systems]
+        if len(set(names)) != len(names):
+            raise ValueError("system names must be unique")
+        if self.baseline not in names:
+            raise ValueError(f"baseline {self.baseline!r} is not one of the systems {names}")
+        if any(k <= 0 for k in self.ks):
+            raise ValueError("every k in ks must be positive")
+        if int(self.headline_metric.split("@")[1]) not in self.ks:
+            raise ValueError(f"headline_metric {self.headline_metric!r} uses a k not in ks")
+        return self
+
+
+class Config(StrictModel):
+    seed: int
+    paths: PathsConfig
+    download: DownloadConfig
+    extraction: ExtractionConfig
+    quality: QualityConfig
+    cleaning: CleaningConfig
+    chunking: ChunkingConfig
+    language: LanguageConfig
+    normalization: NormalizationConfig
+    retrieval: RetrievalConfig
+    evaluation: EvaluationConfig
+
+    @model_validator(mode="after")
+    def _top_k_covers_ks(self) -> Self:
+        if max(self.evaluation.ks) > self.retrieval.top_k:
+            raise ValueError("retrieval.top_k must be at least the largest k in evaluation.ks")
+        return self
+
+    def normalization_for(self, system: SystemConfig) -> NormalizationConfig:
+        """Return the global normalization settings with the system's overrides applied."""
+        changes = system.normalization.model_dump(exclude_none=True)
+        return self.normalization.model_copy(update=changes)
+
+
+def find_project_root(start: Path) -> Path:
+    """Return the nearest folder at or above `start` that holds a pyproject.toml.
+
+    Args:
+        start: a file or folder inside the project.
+
+    Returns:
+        The project root, or `start`'s folder if no pyproject.toml is found.
+    """
+    folder = start if start.is_dir() else start.parent
+    for candidate in [folder, *folder.parents]:
+        if (candidate / "pyproject.toml").is_file():
+            return candidate
+    return folder
+
+
+def _resolve_paths(paths: PathsConfig, root: Path) -> PathsConfig:
+    resolved = {
+        name: value if value.is_absolute() else root / value
+        for name, value in paths.model_dump().items()
+    }
+    return PathsConfig.model_validate(resolved)
+
+
+def load_config(path: Path) -> Config:
+    """Load and validate a YAML config.
+
+    Relative paths are resolved against the project root that holds the config,
+    so commands behave the same from any working directory.
+
+    Args:
+        path: the YAML file.
+
+    Returns:
+        The validated config with absolute paths.
+    """
+    with path.open(encoding="utf-8") as f:
+        raw = yaml.safe_load(f)
+    config = Config.model_validate(raw)
+    root = find_project_root(path.resolve())
+    return config.model_copy(update={"paths": _resolve_paths(config.paths, root)})

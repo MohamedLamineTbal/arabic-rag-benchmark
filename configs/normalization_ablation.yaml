@@ -1,0 +1,98 @@
+# Normalization ablation (research question 2): BM25 with no rule, each rule alone, and all rules.
+# Everything above `evaluation` is the same as default.yaml.
+seed: 42
+
+paths:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  cache_dir: data/processed/cache
+  documents_csv: data/documents.csv
+  qrels_path: data/qrels/questions.jsonl
+  results_dir: results
+  report_path: docs/ingestion_report.md
+
+download:
+  timeout_s: 120
+  max_size_mb: 100
+  user_agent: "arag-benchmark/0.1 (research download)"
+
+extraction:
+  extractor: pymupdf
+  nfkc: true               # fold Arabic presentation forms (ﻻ ﺍ ...) back to base letters
+
+quality:
+  empty_max_chars: 50      # fewer non-space characters than this = empty page
+  reversed_min_matches: 10 # common-word hits needed before judging direction
+  reversed_max_share: 0.5  # reversed hits / all hits above this = reversed page
+  broken_max_share: 0.15   # presentation forms + private-use chars + replacement chars above this = broken
+  report_examples: 3
+
+cleaning:
+  remove_headers_footers: true
+  header_footer_min_page_share: 0.5  # a line on more than half the pages is a header/footer
+  header_footer_min_pages: 4         # documents shorter than this keep every line
+  header_footer_edge_lines: 3        # only the first/last 3 lines of a page can be headers/footers
+  rejoin_hyphenated: true
+
+chunking:
+  target_words: 300
+  overlap_words: 50
+  max_sentence_words: 400  # longer sentences are cut; the only cut inside a sentence
+
+language:
+  mixed_min_share: 0.10    # minority-script share of words at or above this = mixed
+  min_words: 20            # fewer words than this = take the document's language
+
+normalization:
+  alef: true
+  ta_marbuta: true
+  alef_maqsura: true
+  diacritics: true
+  tatweel: true
+  digits: true
+
+retrieval:
+  top_k: 100
+  bm25:
+    k1: 1.5
+    b: 0.75
+  dense:
+    model: intfloat/multilingual-e5-small
+    query_prefix: "query: "
+    passage_prefix: "passage: "
+    batch_size: 32
+    device: cpu
+  hybrid:
+    rrf_k: 60
+    members: [bm25, dense]
+
+evaluation:
+  systems:
+    - name: bm25_none
+      retriever: bm25
+      normalization: {alef: false, ta_marbuta: false, alef_maqsura: false, diacritics: false, tatweel: false, digits: false}
+    - name: bm25_only_alef
+      retriever: bm25
+      normalization: {alef: true, ta_marbuta: false, alef_maqsura: false, diacritics: false, tatweel: false, digits: false}
+    - name: bm25_only_ta_marbuta
+      retriever: bm25
+      normalization: {alef: false, ta_marbuta: true, alef_maqsura: false, diacritics: false, tatweel: false, digits: false}
+    - name: bm25_only_alef_maqsura
+      retriever: bm25
+      normalization: {alef: false, ta_marbuta: false, alef_maqsura: true, diacritics: false, tatweel: false, digits: false}
+    - name: bm25_only_diacritics
+      retriever: bm25
+      normalization: {alef: false, ta_marbuta: false, alef_maqsura: false, diacritics: true, tatweel: false, digits: false}
+    - name: bm25_only_tatweel
+      retriever: bm25
+      normalization: {alef: false, ta_marbuta: false, alef_maqsura: false, diacritics: false, tatweel: true, digits: false}
+    - name: bm25_only_digits
+      retriever: bm25
+      normalization: {alef: false, ta_marbuta: false, alef_maqsura: false, diacritics: false, tatweel: false, digits: true}
+    - name: bm25_all
+      retriever: bm25   # global normalization: every rule on
+  baseline: bm25_none
+  ks: [1, 5, 10]
+  bootstrap_samples: 1000
+  confidence: 0.95
+  headline_metric: recall@5

@@ -1,0 +1,71 @@
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from arag.config import Config, SystemConfig, find_project_root, load_config
+from tests.conftest import DEFAULT_CONFIG, default_config_dict, write_config
+
+
+def test_default_config_is_valid() -> None:
+    config = load_config(DEFAULT_CONFIG)
+    assert config.evaluation.baseline == "bm25"
+
+
+def test_relative_paths_resolve_against_project_root(tmp_path: Path) -> None:
+    config = load_config(write_config(tmp_path, default_config_dict()))
+    assert config.paths.raw_dir == tmp_path / "data" / "raw"
+
+
+def test_unknown_key_is_rejected() -> None:
+    data = default_config_dict()
+    data["chunking"]["typo_words"] = 3
+    with pytest.raises(ValidationError):
+        Config.model_validate(data)
+
+
+def test_overlap_must_be_smaller_than_target() -> None:
+    data = default_config_dict()
+    data["chunking"]["overlap_words"] = data["chunking"]["target_words"]
+    with pytest.raises(ValidationError, match="overlap_words"):
+        Config.model_validate(data)
+
+
+def test_baseline_must_be_a_system() -> None:
+    data = default_config_dict()
+    data["evaluation"]["baseline"] = "missing"
+    with pytest.raises(ValidationError, match="baseline"):
+        Config.model_validate(data)
+
+
+def test_duplicate_system_names_rejected() -> None:
+    data = default_config_dict()
+    data["evaluation"]["systems"].append({"name": "bm25", "retriever": "bm25"})
+    with pytest.raises(ValidationError, match="unique"):
+        Config.model_validate(data)
+
+
+def test_top_k_must_cover_ks() -> None:
+    data = default_config_dict()
+    data["retrieval"]["top_k"] = 5
+    with pytest.raises(ValidationError, match="top_k"):
+        Config.model_validate(data)
+
+
+def test_normalization_override_changes_only_named_rules() -> None:
+    config = Config.model_validate(default_config_dict())
+    system = SystemConfig.model_validate(
+        {"name": "x", "retriever": "bm25", "normalization": {"alef": False}}
+    )
+    norm = config.normalization_for(system)
+    assert norm.alef is False
+    assert norm.ta_marbuta is True
+
+
+def test_find_project_root_falls_back_to_folder(tmp_path: Path) -> None:
+    assert find_project_root(tmp_path) == tmp_path
+
+
+@pytest.mark.parametrize("path", sorted((DEFAULT_CONFIG.parent).glob("*.yaml")))
+def test_every_shipped_config_is_valid(path: Path) -> None:
+    load_config(path)

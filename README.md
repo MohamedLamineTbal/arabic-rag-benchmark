@@ -1,3 +1,148 @@
 # Arabic RAG Benchmark
 
 Where Arabic and bilingual enterprise retrieval breaks, and why.
+
+[![CI](https://github.com/MohamedLamineTbal/arabic-rag-benchmark/actions/workflows/ci.yml/badge.svg)](https://github.com/MohamedLamineTbal/arabic-rag-benchmark/actions/workflows/ci.yml)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
+
+> **Status: MVP.** The full pipeline works end to end on ten real Saudi enterprise
+> documents: download, extraction with quality checks, passages, BM25 / dense /
+> hybrid retrieval, and evaluation with confidence intervals. **Benchmark numbers
+> come next**: they need the hand-written question set, which is not written yet.
+
+## Why this matters
+
+Most retrieval-augmented generation (RAG) systems are built and tested in English.
+Arabic enterprise documents add problems English benchmarks never see: PDFs that
+extract with letters in the wrong order, spelling variants (أ/إ/ا, ة/ه, ى/ي),
+diacritics, Arabic-Indic digits, and questions asked in one language about documents
+written in the other. This project measures how much each of these costs, per method
+and per question type.
+
+## Research questions
+
+1. How do BM25, dense, hybrid (RRF) and reranked retrieval compare on Arabic and
+   bilingual enterprise documents?
+2. How much does each Arabic normalization rule help, measured one rule at a time?
+3. How much worse is cross-lingual retrieval than same-language retrieval?
+4. Which failure causes dominate: extraction, normalization, chunking, numbers and
+   dates, or semantics?
+
+## First finding: extraction breaks before retrieval starts
+
+Running ingestion on the ten documents ([report](docs/ingestion_report.md)):
+
+| | Documents | Pages | Passages | Pages flagged `swapped_lam_alef` |
+|---|---:|---:|---:|---:|
+| Arabic | 7 | 275 | 363 | 142 (6 of 7 documents) |
+| English | 3 | 170 | 234 | 0 |
+
+In 6 of the 7 Arabic PDFs the lam-alef ligature comes out in the wrong order:
+**الأجر** is extracted as **األجر**, **عملائنا** as **عمالئنا**. A user searching for
+the correct word cannot match it exactly. These pages are flagged, not silently
+repaired, so the evaluation can show how much this costs each retriever.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[documents.csv] -->|arag download| B[PDFs in data/raw]
+    B -->|arag ingest| C[pages + quality flags]
+    C --> D[clean + chunk + language tag]
+    D --> E[passages.jsonl]
+    E --> F[BM25]
+    E --> G[Dense e5]
+    F --> H[Hybrid RRF]
+    G --> H
+    Q[questions.jsonl<br/>written by hand] -->|arag evaluate| I[results/run_id]
+    F --> I
+    G --> I
+    H --> I
+```
+
+- **Extraction:** PyMuPDF, page by page, cached by file hash. Each page is checked
+  for empty, reversed, broken and swapped-ligature text.
+- **Passages:** about 300 words, cut at sentence ends, tagged `ar`, `en` or `mixed`,
+  carrying the quality flags of their pages.
+- **Normalization:** six Arabic rules, each switchable in the config, applied the same
+  way to questions and passages.
+- **Retrievers:** BM25 (`rank_bm25`), dense (`intfloat/multilingual-e5-small`,
+  embeddings cached on disk), and hybrid with reciprocal rank fusion.
+- **Evaluation:** recall, hit, MRR and nDCG at 1/5/10, overall and per question
+  category, with seeded bootstrap 95% intervals. Systems are compared with a paired
+  bootstrap and only called better when the whole interval of the difference is
+  above zero.
+
+## Reproduce it
+
+Requires [uv](https://docs.astral.sh/uv/); it installs Python 3.12 itself.
+
+```bash
+make install-dense                                   # dependencies incl. torch (several GB)
+uv run arag download -c configs/default.yaml         # ten PDFs, about 17 MB
+uv run arag ingest -c configs/default.yaml           # about 2 s -> 597 passages + report
+uv run arag search -c configs/default.yaml --system hybrid "ما مدة فترة التجربة؟"
+uv run arag evaluate -c configs/default.yaml --name default   # needs questions.jsonl
+uv run arag evaluate -c configs/normalization_ablation.yaml --name ablation
+```
+
+The first dense run embeds all passages (about 75 s on a 4-core CPU); later runs reuse
+the cached embeddings. Without `make install-dense`, BM25 works on its own.
+
+Every evaluation writes `results/<run_id>/` and never overwrites an earlier run:
+
+| File | Content |
+|---|---|
+| `run.json` | git commit, uncommitted-changes flag, library versions, seed |
+| `config.yaml` | the exact config used |
+| `metrics.json` | overall and per-category metrics with intervals, comparisons, latency |
+| `per_query.csv` | every question × system, with hits, ranks and extraction flags |
+| `summary.md` | readable tables |
+
+## Writing the questions
+
+Questions and relevance labels are written by hand. `arag search` and `arag show`
+help find the passages that answer a question, and `arag validate-questions` checks
+the file. See [data/qrels/README.md](data/qrels/README.md).
+
+## Project structure
+
+```
+configs/            experiment configs (default, normalization ablation)
+data/documents.csv  the ten source documents
+data/raw/           downloaded PDFs (not committed) and SOURCES.md
+data/qrels/         hand-written questions
+src/arag/           ingest/, normalize/, retrievers/, eval/, cli.py
+tests/              unit tests, fixture PDFs, end-to-end test
+docs/               ingestion report, dataset card, experiment log, decisions/
+```
+
+## Development
+
+```bash
+make check      # ruff, strict mypy, fast tests (a few seconds)
+make test-all   # also slow tests that download the embedding model
+make hooks      # install pre-commit hooks
+```
+
+Design choices are recorded in [docs/decisions](docs/decisions), and every
+experiment, including failed ones, in [docs/experiments.md](docs/experiments.md).
+
+## Limitations
+
+- No benchmark numbers yet: the question set is not written.
+- One annotator; no inter-annotator agreement yet.
+- Ten public documents; real internal documents (emails, tickets, spreadsheets) are
+  not covered.
+- No Arabic stemming: BM25 misses الإجازة vs إجازة (the article prefix). This is kept as
+  a measured weakness, not hidden.
+- Document licenses are not verified yet ([SOURCES.md](data/raw/SOURCES.md)); the PDFs
+  are downloaded from their publishers, not redistributed.
+
+## Roadmap
+
+- [ ] Hand-written question set (about 150 questions, nine categories)
+- [ ] First results: BM25 vs dense vs hybrid, normalization ablation
+- [ ] Cross-encoder reranker
+- [ ] Failure analysis by cause
+- [ ] Results website (Next.js on Vercel) and a live search demo (Hugging Face Spaces)
