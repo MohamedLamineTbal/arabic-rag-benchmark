@@ -149,6 +149,7 @@ def test_strip_article_prefix(word: str, stem: str) -> None:
     [
         "الى",  # one letter would remain
         "لله",  # one letter would remain
+        "الـي",  # إلى stretched with tatweel: tatweel is not a letter
         "إجازة",  # no article
         "وكالة",  # و + كالة: no article
         "أجر",  # no article
