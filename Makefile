@@ -1,10 +1,16 @@
-.PHONY: install install-dense test test-all lint typecheck check hooks format
+.PHONY: install install-dense install-app app test test-all lint typecheck check hooks format
 
 install:
 	uv sync
 
 install-dense:
 	uv sync --extra dense
+
+install-app:
+	uv sync --extra dense --extra app
+
+app:
+	uv run arag app --config configs/default.yaml
 
 format:
 	uv run ruff format .

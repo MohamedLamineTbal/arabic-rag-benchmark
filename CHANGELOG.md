@@ -2,6 +2,11 @@
 
 All notable changes. Dates are when a step is merged into `main`.
 
+## Unreleased: local interface
+
+- `arag app` (`make app`): a Gradio interface. A plain Search page for end users,
+  and an Admin tab to compare methods, write questions and browse results. Gradio is an optional `app` extra, so CI does not install it.
+
 ## Unreleased: MVP
 
 - `arag download`: fetches the ten source PDFs; never overwrites a file.

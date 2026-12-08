@@ -152,6 +152,14 @@ class EvaluationConfig(StrictModel):
         return self
 
 
+class AppConfig(StrictModel):
+    """Settings for the local interface (`arag app`)."""
+
+    search_system: str
+    results: int = Field(gt=0)
+    preview_chars: int = Field(gt=0)
+
+
 class Config(StrictModel):
     seed: int
     paths: PathsConfig
@@ -164,11 +172,19 @@ class Config(StrictModel):
     normalization: NormalizationConfig
     retrieval: RetrievalConfig
     evaluation: EvaluationConfig
+    app: AppConfig | None = None
 
     @model_validator(mode="after")
     def _top_k_covers_ks(self) -> Self:
         if max(self.evaluation.ks) > self.retrieval.top_k:
             raise ValueError("retrieval.top_k must be at least the largest k in evaluation.ks")
+        return self
+
+    @model_validator(mode="after")
+    def _app_system_exists(self) -> Self:
+        names = [s.name for s in self.evaluation.systems]
+        if self.app is not None and self.app.search_system not in names:
+            raise ValueError(f"app.search_system {self.app.search_system!r} is not one of {names}")
         return self
 
     def normalization_for(self, system: SystemConfig) -> NormalizationConfig:

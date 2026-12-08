@@ -99,6 +99,22 @@ Every evaluation writes `results/<run_id>/` and never overwrites an earlier run:
 | `per_query.csv` | every question × system, with hits, ranks and extraction flags |
 | `summary.md` | readable tables |
 
+## Local interface
+
+```bash
+make install-app   # adds Gradio (and the dense extra)
+make app           # opens http://127.0.0.1:7860
+```
+
+The **Search** page is for end users: one question box, and results showing only
+the document, the page and the text. It searches with the method set in the
+config's `app` section (hybrid by default).
+
+The **Admin** tab holds the benchmark tools: compare BM25, dense and hybrid side
+by side (with scores, languages and extraction warnings), write questions and tick
+the passages that answer them (the app only saves what you entered, and refuses
+anything the validator rejects), and browse past evaluation runs.
+
 ## Writing the questions
 
 Questions and relevance labels are written by hand. `arag search` and `arag show`

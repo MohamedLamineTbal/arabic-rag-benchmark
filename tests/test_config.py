@@ -69,3 +69,16 @@ def test_find_project_root_falls_back_to_folder(tmp_path: Path) -> None:
 @pytest.mark.parametrize("path", sorted((DEFAULT_CONFIG.parent).glob("*.yaml")))
 def test_every_shipped_config_is_valid(path: Path) -> None:
     load_config(path)
+
+
+def test_app_search_system_must_be_a_system(tmp_path: Path) -> None:
+    data = default_config_dict()
+    data["app"]["search_system"] = "nope"
+    with pytest.raises(ValueError, match="search_system"):
+        load_config(write_config(tmp_path, data))
+
+
+def test_app_section_is_optional(tmp_path: Path) -> None:
+    data = default_config_dict()
+    del data["app"]
+    assert load_config(write_config(tmp_path, data)).app is None

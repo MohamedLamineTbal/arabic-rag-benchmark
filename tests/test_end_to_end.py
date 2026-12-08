@@ -29,6 +29,7 @@ def _small_chunk_config(tmp_path: Path, systems: list[dict[str, Any]] | None = N
     data["evaluation"]["bootstrap_samples"] = 200
     if systems is not None:
         data["evaluation"]["systems"] = systems
+        data.pop("app")
     return write_config(tmp_path, data)
 
 

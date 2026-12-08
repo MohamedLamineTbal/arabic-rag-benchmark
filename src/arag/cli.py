@@ -1,5 +1,6 @@
 """Command-line entry point: `uv run arag ...`."""
 
+import importlib.util
 import logging
 from pathlib import Path
 from typing import Annotated
@@ -152,3 +153,25 @@ def evaluate_command(
         raise typer.Exit(code=1) from None
     typer.echo((run_dir / "summary.md").read_text(encoding="utf-8"))
     typer.echo(f"results -> {run_dir}")
+
+
+@app.command(name="app")
+def app_command(
+    config: ConfigOption,
+    port: Annotated[int, typer.Option(help="Port to serve on.")] = 7860,
+    share: Annotated[bool, typer.Option(help="Create a temporary public link.")] = False,
+) -> None:
+    """Open the web interface: search, write questions and browse results."""
+    cfg = _load(config)
+    if importlib.util.find_spec("gradio") is None:
+        typer.echo("The app needs the 'app' extra: run `make install-app`.", err=True)
+        raise typer.Exit(code=1)
+    from arag.app.logic import SearchService
+    from arag.app.ui import build_app
+
+    try:
+        service = SearchService(cfg)
+    except FileNotFoundError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(code=1) from None
+    build_app(service).launch(server_port=port, share=share, footer_links=[])
