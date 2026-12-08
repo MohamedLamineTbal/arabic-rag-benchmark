@@ -57,6 +57,7 @@ retrieval:
     b: 0.75
   dense:
     model: intfloat/multilingual-e5-small
+    revision: 614241f622f53c4eeff9890bdc4f31cfecc418b3  # pinned model version
     query_prefix: "query: "
     passage_prefix: "passage: "
     batch_size: 32

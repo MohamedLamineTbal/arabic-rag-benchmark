@@ -39,21 +39,24 @@ class SentenceTransformerEncoder:
     already on disk is used without contacting the model hub.
     """
 
-    def __init__(self, model: str, device: str) -> None:
-        """Load the model, from the local cache when possible.
+    def __init__(self, model: str, revision: str, device: str) -> None:
+        """Load the model at a pinned revision, from the local cache when possible.
 
         Args:
             model: the model name on the Hugging Face hub.
+            revision: the hub commit to load.
             device: e.g. "cpu".
         """
         from sentence_transformers import SentenceTransformer
 
-        self.name = model
+        self.name = f"{model}@{revision}"  # part of the embedding cache key
         try:
-            self._model = SentenceTransformer(model, device=device, local_files_only=True)
+            self._model = SentenceTransformer(
+                model, revision=revision, device=device, local_files_only=True
+            )
         except OSError:
-            logger.info("Model %s is not cached; downloading it", model)
-            self._model = SentenceTransformer(model, device=device)
+            logger.info("Model %s is not cached; downloading it", self.name)
+            self._model = SentenceTransformer(model, revision=revision, device=device)
 
     def encode(self, texts: list[str], batch_size: int) -> Vectors:
         """Embed texts with the model, normalized for cosine similarity."""

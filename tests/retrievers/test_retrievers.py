@@ -19,7 +19,12 @@ OFF = NormalizationConfig(
 )
 BM25 = BM25Config(k1=1.5, b=0.75)
 DENSE = DenseConfig(
-    model="fake", query_prefix="query: ", passage_prefix="passage: ", batch_size=8, device="cpu"
+    model="fake",
+    revision="0" * 40,
+    query_prefix="query: ",
+    passage_prefix="passage: ",
+    batch_size=8,
+    device="cpu",
 )
 
 

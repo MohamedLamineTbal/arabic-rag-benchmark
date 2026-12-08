@@ -13,7 +13,8 @@ def test_real_model_matches_across_languages(tmp_path: Path) -> None:
     """The configured multilingual model links an English question to Arabic text."""
     pytest.importorskip("sentence_transformers")
     cfg = load_config(DEFAULT_CONFIG)
-    encoder = SentenceTransformerEncoder(cfg.retrieval.dense.model, cfg.retrieval.dense.device)
+    dense = cfg.retrieval.dense
+    encoder = SentenceTransformerEncoder(dense.model, dense.revision, dense.device)
     retriever = DenseRetriever(corpus(), encoder, cfg.retrieval.dense, cfg.normalization, tmp_path)
     arabic_only = [p.passage_id for p in corpus() if p.lang == "ar"]
     top = retriever.search("When must the employer pay wages?", 4)

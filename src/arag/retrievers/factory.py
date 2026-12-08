@@ -19,7 +19,8 @@ def shared_encoder(systems: list[SystemConfig], cfg: Config) -> Encoder | None:
     """Load the configured embedding model once if any system needs it, else return None."""
     if not any(uses_dense(s, cfg) for s in systems):
         return None
-    return SentenceTransformerEncoder(cfg.retrieval.dense.model, cfg.retrieval.dense.device)
+    dense = cfg.retrieval.dense
+    return SentenceTransformerEncoder(dense.model, dense.revision, dense.device)
 
 
 def build_retriever(
@@ -46,7 +47,8 @@ def build_retriever(
     def make(kind: str) -> Retriever:
         if kind == "bm25":
             return BM25Retriever(passages, retrieval.bm25, norm)
-        model = encoder or SentenceTransformerEncoder(retrieval.dense.model, retrieval.dense.device)
+        dense = retrieval.dense
+        model = encoder or SentenceTransformerEncoder(dense.model, dense.revision, dense.device)
         return DenseRetriever(passages, model, retrieval.dense, norm, cfg.paths.cache_dir)
 
     if system.retriever == "hybrid":
