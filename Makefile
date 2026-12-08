@@ -7,7 +7,7 @@ install-dense:
 	uv sync --extra dense
 
 install-qdrant:
-	uv sync --extra qdrant
+	uv sync --extra dense --extra qdrant
 
 install-app:
 	uv sync --extra dense --extra app
