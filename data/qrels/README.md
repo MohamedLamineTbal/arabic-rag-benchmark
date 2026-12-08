@@ -49,3 +49,18 @@ Categories: `simple_ar`, `ar_to_en`, `en_to_ar`, `mixed_lang`, `spelling_variant
   Settle the chunking settings before writing many questions.
 - Passages flagged `swapped_lam_alef`, `reversed` or `broken` are still valid
   answers: a failure there is an extraction finding, which is part of the benchmark.
+
+## Confirming failure causes
+
+Each run writes `results/<run_id>/failures.md`: every answerable question a system
+missed (no labelled passage in the top 10), with the expected and retrieved passages
+and automatic hints. Hints only suggest a cause. A person confirms it in
+`failure_causes.jsonl`, one line per question and system:
+
+```json
+{"qid": "q001", "system": "bm25", "cause": "normalization", "note": "ال not stripped"}
+```
+
+Causes: `extraction`, `chunking`, `normalization`, `numbers_dates`, `semantics`.
+`validate-questions` checks this file too. The next run reports confirmed causes
+next to the suggestions, and lists confirmed causes for misses it no longer has.
