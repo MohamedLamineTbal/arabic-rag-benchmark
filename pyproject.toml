@@ -23,6 +23,9 @@ dense = [
 app = [
     "gradio>=6.33.0",
 ]
+llm = [
+    "anthropic>=2.18.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -49,7 +52,7 @@ files = ["src"]
 python_version = "3.12"
 
 [[tool.mypy.overrides]]
-module = ["gradio", "rank_bm25", "torch", "sentence_transformers", "pdfplumber", "fitz", "pymupdf"]
+module = ["anthropic", "anthropic.*", "gradio", "rank_bm25", "torch", "sentence_transformers", "pdfplumber", "fitz", "pymupdf"]
 ignore_missing_imports = true
 
 [tool.coverage.run]
