@@ -21,7 +21,8 @@ from arag.ingest.pipeline import passages_path
 from arag.passages import Passage, read_passages
 from arag.retrievers.base import Retriever
 from arag.retrievers.dense import Encoder
-from arag.retrievers.factory import build_retriever, shared_encoder
+from arag.retrievers.factory import build_retriever, shared_encoder, shared_scorer
+from arag.retrievers.rerank import Scorer
 from arag.runs import create_run_dir, make_run_id, seed_everything
 
 logger = logging.getLogger(__name__)
@@ -209,7 +210,13 @@ def write_per_query(
                 )
 
 
-def evaluate(cfg: Config, config_path: Path, name: str, encoder: Encoder | None = None) -> Path:
+def evaluate(
+    cfg: Config,
+    config_path: Path,
+    name: str,
+    encoder: Encoder | None = None,
+    scorer: Scorer | None = None,
+) -> Path:
     """Evaluate every configured system and write the run folder.
 
     Args:
@@ -217,6 +224,7 @@ def evaluate(cfg: Config, config_path: Path, name: str, encoder: Encoder | None 
         config_path: the YAML file, copied into the run folder unchanged.
         name: a short name for the run id.
         encoder: embedding model override (tests pass a fake).
+        scorer: cross-encoder override (tests pass a fake).
 
     Returns:
         The run folder with run.json, config.yaml, metrics.json, per_query.csv and
@@ -235,11 +243,13 @@ def evaluate(cfg: Config, config_path: Path, name: str, encoder: Encoder | None 
 
     if encoder is None:
         encoder = shared_encoder(cfg.evaluation.systems, cfg)  # loaded before any timing
+    if scorer is None:
+        scorer = shared_scorer(cfg.evaluation.systems, cfg)
     results: dict[str, list[QueryResult]] = {}
     index_seconds: dict[str, float] = {}
     for system in cfg.evaluation.systems:
         start = time.perf_counter()
-        retriever = build_retriever(system, passages, cfg, encoder)
+        retriever = build_retriever(system, passages, cfg, encoder, scorer)
         index_seconds[system.name] = time.perf_counter() - start
         logger.info("Built %s in %.1fs", system.name, index_seconds[system.name])
         results[system.name] = run_system(

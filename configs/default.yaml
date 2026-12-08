@@ -65,6 +65,14 @@ retrieval:
   hybrid:
     rrf_k: 60
     members: [bm25, dense]
+  rerank:
+    model: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1  # multilingual, trained with Arabic
+    revision: 1427fd652930e4ba29e8149678df786c240d8825  # pinned model version
+    first_stage: hybrid
+    candidates: 50         # first-stage hits rescored per query
+    max_length: 512        # query + passage tokens the model reads
+    batch_size: 16
+    device: cpu
 
 evaluation:
   systems:
@@ -74,6 +82,8 @@ evaluation:
       retriever: dense
     - name: hybrid
       retriever: hybrid
+    - name: hybrid_rerank
+      retriever: rerank
   baseline: bm25
   ks: [1, 5, 10]
   bootstrap_samples: 1000

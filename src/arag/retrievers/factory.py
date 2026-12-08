@@ -6,13 +6,31 @@ from arag.retrievers.base import Retriever
 from arag.retrievers.bm25 import BM25Retriever
 from arag.retrievers.dense import DenseRetriever, Encoder, SentenceTransformerEncoder
 from arag.retrievers.hybrid import HybridRetriever
+from arag.retrievers.rerank import CrossEncoderScorer, RerankRetriever, Scorer
+
+
+def _kind_uses_dense(kind: str, cfg: Config) -> bool:
+    if kind == "hybrid":
+        return "dense" in cfg.retrieval.hybrid.members
+    if kind == "rerank":
+        rerank = cfg.retrieval.rerank
+        return rerank is not None and _kind_uses_dense(rerank.first_stage, cfg)
+    return kind == "dense"
 
 
 def uses_dense(system: SystemConfig, cfg: Config) -> bool:
     """True when the system needs the embedding model."""
-    if system.retriever == "hybrid":
-        return "dense" in cfg.retrieval.hybrid.members
-    return system.retriever == "dense"
+    return _kind_uses_dense(system.retriever, cfg)
+
+
+def uses_rerank(system: SystemConfig) -> bool:
+    """True when the system needs the cross-encoder."""
+    return system.retriever == "rerank"
+
+
+def needs_model_extra(system: SystemConfig, cfg: Config) -> bool:
+    """True when the system needs the optional `dense` extra (sentence-transformers)."""
+    return uses_dense(system, cfg) or uses_rerank(system)
 
 
 def shared_encoder(systems: list[SystemConfig], cfg: Config) -> Encoder | None:
@@ -23,11 +41,19 @@ def shared_encoder(systems: list[SystemConfig], cfg: Config) -> Encoder | None:
     return SentenceTransformerEncoder(dense.model, dense.revision, dense.device)
 
 
+def shared_scorer(systems: list[SystemConfig], cfg: Config) -> Scorer | None:
+    """Load the configured cross-encoder once if any system needs it, else return None."""
+    if cfg.retrieval.rerank is None or not any(uses_rerank(s) for s in systems):
+        return None
+    return CrossEncoderScorer(cfg.retrieval.rerank)
+
+
 def build_retriever(
     system: SystemConfig,
     passages: list[Passage],
     cfg: Config,
     encoder: Encoder | None = None,
+    scorer: Scorer | None = None,
 ) -> Retriever:
     """Return the retriever for `system`, indexed on `passages`.
 
@@ -37,6 +63,7 @@ def build_retriever(
         cfg: the experiment config.
         encoder: the embedding model, loaded once and shared between systems (see
             `shared_encoder`); tests pass a small fake. Loaded here if not given.
+        scorer: the cross-encoder, likewise shared (see `shared_scorer`).
 
     Returns:
         A ready-to-search retriever.
@@ -51,7 +78,17 @@ def build_retriever(
         model = encoder or SentenceTransformerEncoder(dense.model, dense.revision, dense.device)
         return DenseRetriever(passages, model, retrieval.dense, norm, cfg.paths.cache_dir)
 
-    if system.retriever == "hybrid":
-        members = [make(kind) for kind in retrieval.hybrid.members]
-        return HybridRetriever(members, retrieval.hybrid.rrf_k, retrieval.top_k)
-    return make(system.retriever)
+    def make_stage(kind: str) -> Retriever:
+        if kind == "hybrid":
+            members = [make(member) for member in retrieval.hybrid.members]
+            return HybridRetriever(members, retrieval.hybrid.rrf_k, retrieval.top_k)
+        return make(kind)
+
+    if system.retriever == "rerank":
+        params = retrieval.rerank
+        if params is None:
+            raise ValueError("retrieval.rerank is not configured")
+        first_stage = make_stage(params.first_stage)
+        model = scorer or CrossEncoderScorer(params)
+        return RerankRetriever(first_stage, passages, model, params, norm, cfg.paths.cache_dir)
+    return make_stage(system.retriever)

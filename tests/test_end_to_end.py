@@ -19,7 +19,7 @@ from arag.ingest.pipeline import ingest_all
 from arag.passages import Passage
 from tests.conftest import default_config_dict, write_config
 from tests.ingest.test_pipeline import install_fixture_documents
-from tests.retrievers.helpers import FakeEncoder
+from tests.retrievers.helpers import FakeEncoder, FakeScorer
 
 
 def _small_chunk_config(tmp_path: Path, systems: list[dict[str, Any]] | None = None) -> Path:
@@ -66,7 +66,7 @@ def test_full_pipeline_writes_a_complete_run(tmp_path: Path) -> None:
     passages, _ = ingest_all(cfg)
     _write_questions(cfg, passages)
 
-    run_dir = evaluate(cfg, config_path, "e2e", encoder=FakeEncoder())
+    run_dir = evaluate(cfg, config_path, "e2e", encoder=FakeEncoder(), scorer=FakeScorer())
 
     assert {p.name for p in run_dir.iterdir()} == {
         "run.json", "config.yaml", "metrics.json", "per_query.csv", "summary.md"
@@ -75,8 +75,8 @@ def test_full_pipeline_writes_a_complete_run(tmp_path: Path) -> None:
     metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
     assert metrics["n_questions"] == 5
     assert metrics["n_answerable"] == 4
-    assert set(metrics["systems"]) == {"bm25", "dense", "hybrid"}
-    assert set(metrics["comparisons_vs_baseline"]) == {"dense", "hybrid"}
+    assert set(metrics["systems"]) == {"bm25", "dense", "hybrid", "hybrid_rerank"}
+    assert set(metrics["comparisons_vs_baseline"]) == {"dense", "hybrid", "hybrid_rerank"}
     bm25 = metrics["systems"]["bm25"]
     assert set(bm25["per_category"]) == {"simple_ar", "spelling_variant", "en_to_ar"}
 
@@ -88,7 +88,7 @@ def test_full_pipeline_writes_a_complete_run(tmp_path: Path) -> None:
     assert bm25_rank["t1"] == ""
     assert bm25_rank["t2"] == bm25_rank["t3"] == bm25_rank["t4"] == "1"
     assert bm25["overall"]["hit@10"]["mean"] == 0.75
-    assert len(rows) == 3 * 5  # every system, every question, no_answer included
+    assert len(rows) == 4 * 5  # every system, every question, no_answer included
     no_answer = [r for r in rows if r["category"] == "no_answer"]
     assert all(r["recall@5"] == "" for r in no_answer)
     assert "Overall" in (run_dir / "summary.md").read_text(encoding="utf-8")

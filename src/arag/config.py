@@ -10,7 +10,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Share = Field(ge=0.0, le=1.0)
-RetrieverName = Literal["bm25", "dense", "hybrid"]
+RetrieverName = Literal["bm25", "dense", "hybrid", "rerank"]
 
 
 class StrictModel(BaseModel):
@@ -116,11 +116,24 @@ class HybridConfig(StrictModel):
     members: list[Literal["bm25", "dense"]] = Field(min_length=2)
 
 
+class RerankConfig(StrictModel):
+    """A cross-encoder that reorders the top candidates of a first-stage retriever."""
+
+    model: str = Field(min_length=1)
+    revision: str = Field(pattern=r"^[0-9a-f]{40}$")  # model hub commit, for reproducibility
+    first_stage: Literal["bm25", "dense", "hybrid"]
+    candidates: int = Field(gt=0)  # how many first-stage hits are rescored
+    max_length: int = Field(gt=0)  # tokens of query + passage the model reads
+    batch_size: int = Field(gt=0)
+    device: str = Field(min_length=1)
+
+
 class RetrievalConfig(StrictModel):
     top_k: int = Field(gt=0)
     bm25: BM25Config
     dense: DenseConfig
     hybrid: HybridConfig
+    rerank: RerankConfig | None = None
 
 
 class SystemConfig(StrictModel):
@@ -179,6 +192,16 @@ class Config(StrictModel):
     def _top_k_covers_ks(self) -> Self:
         if max(self.evaluation.ks) > self.retrieval.top_k:
             raise ValueError("retrieval.top_k must be at least the largest k in evaluation.ks")
+        return self
+
+    @model_validator(mode="after")
+    def _rerank_is_configured(self) -> Self:
+        uses_rerank = any(s.retriever == "rerank" for s in self.evaluation.systems)
+        if uses_rerank and self.retrieval.rerank is None:
+            raise ValueError("a system uses the rerank retriever but retrieval.rerank is missing")
+        rerank = self.retrieval.rerank
+        if rerank is not None and rerank.candidates < max(self.evaluation.ks):
+            raise ValueError("retrieval.rerank.candidates must be at least the largest k in ks")
         return self
 
     @model_validator(mode="after")

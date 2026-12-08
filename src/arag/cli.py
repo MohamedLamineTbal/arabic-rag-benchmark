@@ -15,7 +15,7 @@ from arag.ingest.download import download_all
 from arag.ingest.pipeline import ingest_all, passages_path
 from arag.ingest.report import render_report
 from arag.passages import Passage, read_passages
-from arag.retrievers.factory import build_retriever, shared_encoder
+from arag.retrievers.factory import build_retriever, shared_encoder, shared_scorer
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -117,7 +117,8 @@ def search(
         raise typer.Exit(code=2)
     passages = _passages(cfg)
     by_id = {p.passage_id: p for p in passages}
-    retriever = build_retriever(chosen, passages, cfg, shared_encoder([chosen], cfg))
+    encoder = shared_encoder([chosen], cfg)
+    retriever = build_retriever(chosen, passages, cfg, encoder, shared_scorer([chosen], cfg))
     for hit in retriever.search(query, k):
         p = by_id[hit.passage_id]
         flags = f" flags={','.join(p.flags)}" if p.flags else ""
