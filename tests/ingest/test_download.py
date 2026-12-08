@@ -1,3 +1,4 @@
+import hashlib
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -43,7 +44,7 @@ def server() -> Iterator[str]:
     httpd.shutdown()
 
 
-def _doc(url: str, file: str = "a.pdf") -> Document:
+def _doc(url: str, file: str = "a.pdf", sha: str | None = None) -> Document:
     return Document(
         doc_id="a",
         file=file,
@@ -53,6 +54,7 @@ def _doc(url: str, file: str = "a.pdf") -> Document:
         publisher="p",
         title="t",
         url=url,
+        sha256=sha or hashlib.sha256(PDF).hexdigest(),
         notes="",
     )
 
@@ -74,11 +76,26 @@ def test_downloads_a_good_pdf(server: str, tmp_path: Path) -> None:
     assert _no_temp_files(tmp_path)
 
 
-def test_never_overwrites_an_existing_file(server: str, tmp_path: Path) -> None:
-    (tmp_path / "a.pdf").write_bytes(b"original")
+def test_existing_pinned_file_is_kept(server: str, tmp_path: Path) -> None:
+    (tmp_path / "a.pdf").write_bytes(PDF)
     result = download_document(_doc(f"{server}/good.pdf"), tmp_path, CFG)
     assert result.status == "exists"
+
+
+def test_never_overwrites_a_changed_existing_file(server: str, tmp_path: Path) -> None:
+    (tmp_path / "a.pdf").write_bytes(b"original")
+    result = download_document(_doc(f"{server}/good.pdf"), tmp_path, CFG)
+    assert result.status == "failed"
+    assert "sha256" in result.detail
     assert (tmp_path / "a.pdf").read_bytes() == b"original"
+
+
+def test_download_with_wrong_hash_fails_and_leaves_nothing(server: str, tmp_path: Path) -> None:
+    result = download_document(_doc(f"{server}/good.pdf", sha="0" * 64), tmp_path, CFG)
+    assert result.status == "failed"
+    assert "sha256 mismatch" in result.detail
+    assert not (tmp_path / "a.pdf").exists()
+    assert _no_temp_files(tmp_path)
 
 
 @pytest.mark.parametrize(

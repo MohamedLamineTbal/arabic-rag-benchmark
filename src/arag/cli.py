@@ -67,7 +67,7 @@ def ingest(config: ConfigOption) -> None:
     cfg = _load(config)
     try:
         passages, reports = ingest_all(cfg)
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from None
     cfg.paths.report_path.parent.mkdir(parents=True, exist_ok=True)

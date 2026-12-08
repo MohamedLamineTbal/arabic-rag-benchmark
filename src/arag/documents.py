@@ -20,6 +20,7 @@ class Document(BaseModel):
     publisher: str
     title: str
     url: str
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     notes: str
 
     @field_validator("pair_id", mode="before")

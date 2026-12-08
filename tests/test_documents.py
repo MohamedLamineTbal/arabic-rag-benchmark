@@ -6,11 +6,12 @@ from pydantic import ValidationError
 from arag.documents import Document, load_documents
 from tests.conftest import PROJECT_ROOT
 
-HEADER = "doc_id,file,type,lang,pair_id,publisher,title,url,notes\n"
+HEADER = "doc_id,file,type,lang,pair_id,publisher,title,url,sha256,notes\n"
+SHA = "0" * 64
 
 
 def _row(doc_id: str = "a", file: str = "a.pdf") -> str:
-    return f"{doc_id},{file},guide,ar,,Pub,Title,https://example.com/a.pdf,\n"
+    return f"{doc_id},{file},guide,ar,,Pub,Title,https://example.com/a.pdf,{SHA},\n"
 
 
 def test_project_documents_csv_is_valid() -> None:
@@ -45,6 +46,14 @@ def test_unsafe_file_names_are_rejected(name: str) -> None:
                 "publisher": "p",
                 "title": "t",
                 "url": "https://x",
+                "sha256": SHA,
                 "notes": "",
             }
         )
+
+
+def test_sha256_must_be_a_hex_digest(tmp_path: Path) -> None:
+    path = tmp_path / "docs.csv"
+    path.write_text(HEADER + _row().replace(SHA, "not-a-hash"), encoding="utf-8")
+    with pytest.raises(ValidationError):
+        load_documents(path)

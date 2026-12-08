@@ -11,6 +11,7 @@ from typing import Literal
 
 from arag.config import DownloadConfig
 from arag.documents import Document
+from arag.ingest.extract import file_sha256
 
 logger = logging.getLogger(__name__)
 
@@ -76,8 +77,9 @@ def _fetch_to_temp(url: str, folder: Path, cfg: DownloadConfig) -> Path:
 def download_document(doc: Document, raw_dir: Path, cfg: DownloadConfig) -> DownloadResult:
     """Download one document unless its file already exists.
 
-    The file is written to a temporary name and hard-linked into place, which
-    fails rather than overwrites if the name was taken meanwhile.
+    The file is written to a temporary name, checked against the pinned SHA-256,
+    and hard-linked into place, which fails rather than overwrites if the name was
+    taken meanwhile. An existing file is never replaced, but a changed one is reported.
 
     Args:
         doc: the document to fetch.
@@ -89,11 +91,21 @@ def download_document(doc: Document, raw_dir: Path, cfg: DownloadConfig) -> Down
     """
     dest = raw_dir / doc.file
     if dest.exists():
+        if file_sha256(dest) != doc.sha256:
+            return DownloadResult(
+                doc.file, "failed", "existing file differs from the pinned sha256; kept it"
+            )
         return DownloadResult(doc.file, "exists")
     try:
         temp = _fetch_to_temp(doc.url, raw_dir, cfg)
     except (OSError, ValueError, urllib.error.URLError) as exc:
         return DownloadResult(doc.file, "failed", str(exc))
+    got = file_sha256(temp)
+    if got != doc.sha256:
+        temp.unlink(missing_ok=True)
+        return DownloadResult(
+            doc.file, "failed", f"sha256 mismatch: the publisher's file changed (got {got[:12]}…)"
+        )
     try:
         os.link(temp, dest)
     except FileExistsError:

@@ -1,7 +1,9 @@
 # Sources of the raw documents
 
 The PDFs in this folder are not committed. `uv run arag download --config configs/default.yaml`
-fetches them from the links below, as listed in `data/documents.csv`.
+fetches them from the links below, as listed in `data/documents.csv`. Each file is
+pinned by SHA-256 in that CSV: download and ingest refuse a file that differs, so a
+publisher changing a PDF cannot silently change the corpus.
 
 All documents were retrieved on 2026-12-06 and again on 2026-12-08. Licenses have not been verified yet. Check each
 publisher's terms before redistributing a document or publishing text taken from it.
