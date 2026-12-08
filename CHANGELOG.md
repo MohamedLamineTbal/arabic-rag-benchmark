@@ -2,6 +2,15 @@
 
 All notable changes. Dates are when a step is merged into `main`.
 
+## Unreleased: lam-alef repair and article prefix rules
+
+- Two normalization rules, each its own config switch and off in every shipped config:
+  `lam_alef` repairs the lam-alef order swapped by PDF extraction (األجر → الأجر,
+  ال → لا) and `prefixes` strips the article and its light proclitics (الإجازة →
+  إجازة). Same rule for queries and passages; passages keep their text (decision 013).
+- `configs/normalization_ablation.yaml`: `bm25_only_lam_alef` and `bm25_only_prefixes`
+  against `bm25_none`. Their results wait for the human-written questions (#5).
+
 ## Unreleased: failure analysis
 
 - Every run writes `failures.md`: each answerable question a system missed in the top
