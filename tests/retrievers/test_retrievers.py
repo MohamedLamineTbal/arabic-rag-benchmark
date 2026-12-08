@@ -7,7 +7,7 @@ from arag.config import BM25Config, Config, DenseConfig, NormalizationConfig, Sy
 from arag.retrievers.base import Hit, top_k_hits
 from arag.retrievers.bm25 import BM25Retriever
 from arag.retrievers.dense import DenseRetriever, cached_encode, embedding_cache_key
-from arag.retrievers.factory import build_retriever
+from arag.retrievers.factory import build_retriever, shared_encoder, uses_dense
 from arag.retrievers.hybrid import HybridRetriever, reciprocal_rank_fusion
 from tests.retrievers.helpers import FakeEncoder, corpus
 
@@ -106,3 +106,14 @@ def test_factory_builds_every_kind(tmp_config: Config, kind: str) -> None:
     system = SystemConfig.model_validate({"name": kind, "retriever": kind})
     retriever = build_retriever(system, corpus(), tmp_config, encoder=FakeEncoder())
     assert _ids(retriever.search("annual leave", 1)) == ["p3"]
+
+
+@pytest.mark.parametrize(("kind", "dense"), [("bm25", False), ("dense", True), ("hybrid", True)])
+def test_uses_dense(tmp_config: Config, kind: str, dense: bool) -> None:
+    system = SystemConfig.model_validate({"name": kind, "retriever": kind})
+    assert uses_dense(system, tmp_config) is dense
+
+
+def test_no_encoder_is_loaded_for_bm25_only(tmp_config: Config) -> None:
+    system = SystemConfig.model_validate({"name": "bm25", "retriever": "bm25"})
+    assert shared_encoder([system], tmp_config) is None

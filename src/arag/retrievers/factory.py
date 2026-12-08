@@ -8,6 +8,20 @@ from arag.retrievers.dense import DenseRetriever, Encoder, SentenceTransformerEn
 from arag.retrievers.hybrid import HybridRetriever
 
 
+def uses_dense(system: SystemConfig, cfg: Config) -> bool:
+    """True when the system needs the embedding model."""
+    if system.retriever == "hybrid":
+        return "dense" in cfg.retrieval.hybrid.members
+    return system.retriever == "dense"
+
+
+def shared_encoder(systems: list[SystemConfig], cfg: Config) -> Encoder | None:
+    """Load the configured embedding model once if any system needs it, else return None."""
+    if not any(uses_dense(s, cfg) for s in systems):
+        return None
+    return SentenceTransformerEncoder(cfg.retrieval.dense.model, cfg.retrieval.dense.device)
+
+
 def build_retriever(
     system: SystemConfig,
     passages: list[Passage],
@@ -20,8 +34,8 @@ def build_retriever(
         system: which retriever and normalization to use.
         passages: the corpus.
         cfg: the experiment config.
-        encoder: embedding model to use instead of the configured one (tests pass a
-            small fake here).
+        encoder: the embedding model, loaded once and shared between systems (see
+            `shared_encoder`); tests pass a small fake. Loaded here if not given.
 
     Returns:
         A ready-to-search retriever.

@@ -33,21 +33,30 @@ class Encoder(Protocol):
 
 
 class SentenceTransformerEncoder:
-    """A sentence-transformers model, loaded on first use."""
+    """A sentence-transformers model, loaded when the encoder is created.
+
+    Loading up front keeps model loading out of measured query latency. A copy
+    already on disk is used without contacting the model hub.
+    """
 
     def __init__(self, model: str, device: str) -> None:
-        """Remember the model name; nothing is downloaded until `encode` is called."""
+        """Load the model, from the local cache when possible.
+
+        Args:
+            model: the model name on the Hugging Face hub.
+            device: e.g. "cpu".
+        """
+        from sentence_transformers import SentenceTransformer
+
         self.name = model
-        self._device = device
-        self._model: object | None = None
+        try:
+            self._model = SentenceTransformer(model, device=device, local_files_only=True)
+        except OSError:
+            logger.info("Model %s is not cached; downloading it", model)
+            self._model = SentenceTransformer(model, device=device)
 
     def encode(self, texts: list[str], batch_size: int) -> Vectors:
         """Embed texts with the model, normalized for cosine similarity."""
-        from sentence_transformers import SentenceTransformer
-
-        if self._model is None:
-            self._model = SentenceTransformer(self.name, device=self._device)
-        assert isinstance(self._model, SentenceTransformer)
         vectors = self._model.encode(
             texts, batch_size=batch_size, normalize_embeddings=True, show_progress_bar=False
         )

@@ -21,7 +21,7 @@ from arag.ingest.pipeline import passages_path
 from arag.passages import Passage, read_passages
 from arag.retrievers.base import Retriever
 from arag.retrievers.dense import Encoder
-from arag.retrievers.factory import build_retriever
+from arag.retrievers.factory import build_retriever, shared_encoder
 from arag.runs import create_run_dir, make_run_id, seed_everything
 
 logger = logging.getLogger(__name__)
@@ -233,6 +233,8 @@ def evaluate(cfg: Config, config_path: Path, name: str, encoder: Encoder | None 
     passages = read_passages(passages_file)
     questions = load_checked_questions(cfg, passages)
 
+    if encoder is None:
+        encoder = shared_encoder(cfg.evaluation.systems, cfg)  # loaded before any timing
     results: dict[str, list[QueryResult]] = {}
     index_seconds: dict[str, float] = {}
     for system in cfg.evaluation.systems:
