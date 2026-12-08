@@ -64,3 +64,8 @@ def test_normalization_override_changes_only_named_rules() -> None:
 
 def test_find_project_root_falls_back_to_folder(tmp_path: Path) -> None:
     assert find_project_root(tmp_path) == tmp_path
+
+
+@pytest.mark.parametrize("path", sorted((DEFAULT_CONFIG.parent).glob("*.yaml")))
+def test_every_shipped_config_is_valid(path: Path) -> None:
+    load_config(path)
