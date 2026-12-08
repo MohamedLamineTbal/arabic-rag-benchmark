@@ -205,7 +205,7 @@ def save_question(
     with questions_path.open("a", encoding="utf-8") as f:
         if needs_newline:
             f.write("\n")
-        f.write(json.dumps(new.model_dump(), ensure_ascii=False) + "\n")
+        f.write(json.dumps(new.model_dump(exclude_none=True), ensure_ascii=False) + "\n")
     return []
 
 
