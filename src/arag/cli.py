@@ -9,6 +9,7 @@ import typer
 
 from arag.config import Config, load_config
 from arag.documents import load_documents
+from arag.eval.failures import check_failure_causes, load_failure_causes
 from arag.eval.qrels import check_questions, load_questions
 from arag.eval.runner import QuestionsError, evaluate
 from arag.ingest.download import download_all
@@ -94,11 +95,14 @@ def validate_questions(config: ConfigOption) -> None:
         raise typer.Exit(code=1)
     questions, problems = load_questions(path)
     problems += check_questions(questions, {p.passage_id for p in _passages(cfg)})
+    causes, cause_problems = load_failure_causes(cfg.paths.failure_causes_path)
+    problems += [f"failure causes: {p}" for p in cause_problems]
+    problems += [f"failure causes: {p}" for p in check_failure_causes(causes, questions)]
     for problem in problems:
         typer.echo(problem)
     if problems:
         raise typer.Exit(code=1)
-    typer.echo(f"{len(questions)} questions: valid")
+    typer.echo(f"{len(questions)} questions, {len(causes)} confirmed failure causes: valid")
 
 
 @app.command()
