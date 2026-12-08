@@ -64,6 +64,14 @@ retrieval:
     passage_prefix: "passage: "
     batch_size: 32
     device: cpu
+  vector_store:
+    backend: numpy         # exact cosine search in memory (decision 003); or qdrant (decision 011)
+    qdrant:                # used only when backend is qdrant; search is always exact
+      url: null            # e.g. http://localhost:6333 for a server; null = embedded local mode
+      path: null           # local mode on disk, e.g. data/processed/qdrant; null = in memory
+      collection_prefix: arag
+      upload_batch_size: 256
+      timeout_s: 60
   hybrid:
     rrf_k: 60
     members: [bm25, dense]

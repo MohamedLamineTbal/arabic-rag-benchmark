@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 
-from arag.retrievers.vector_store import NumpyIndex, top_k_from_backend
+from arag.config import VectorStoreConfig
+from arag.retrievers.vector_store import NumpyIndex, build_index, top_k_from_backend
 
 
 def _unit(rows: list[list[float]]) -> np.ndarray:
@@ -26,6 +27,18 @@ def test_numpy_index_breaks_ties_by_corpus_order() -> None:
 def test_numpy_index_rejects_misaligned_ids() -> None:
     with pytest.raises(ValueError, match="2 ids but 3 vectors"):
         NumpyIndex(["a", "b"], _unit([[1, 0], [0, 1], [1, 1]]))
+
+
+def test_build_index_defaults_to_exact_numpy_search() -> None:
+    store = VectorStoreConfig(backend="numpy")
+    index = build_index(["a", "b"], _unit([[1, 0], [0, 1]]), store, "name")
+    assert isinstance(index, NumpyIndex)
+
+
+def test_build_index_rejects_qdrant_without_settings() -> None:
+    store = VectorStoreConfig.model_construct(backend="qdrant", qdrant=None)
+    with pytest.raises(ValueError, match="not configured"):
+        build_index(["a"], _unit([[1, 0]]), store, "name")
 
 
 class ReverseTieBackend:
