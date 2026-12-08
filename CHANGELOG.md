@@ -2,6 +2,17 @@
 
 All notable changes. Dates are when a step is merged into `main`.
 
+## Unreleased: generation metrics
+
+- Answer quality next to retrieval in every run with a `generation` section:
+  abstention accuracy, citation precision and recall (no model), and faithfulness and
+  correctness by an LLM judge (`generation.judge`, `prompts/judge_v1.yaml`), with
+  intervals per category and paired comparisons; `answer_scores.csv` and
+  `judgments.jsonl` in the run folder (#13, decision 016).
+- Optional `answer` field in questions: a reference answer written by a person,
+  checked by `validate-questions`.
+- Answer and judge replies are read strictly: `"true"` or `"yes"` is not a boolean.
+
 ## Unreleased: answer generation
 
 - Claude through the Anthropic API writes answers (decision 015): optional `llm` extra
