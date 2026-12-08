@@ -106,11 +106,14 @@ make install-app   # adds Gradio (and the dense extra)
 make app           # opens http://127.0.0.1:7860
 ```
 
-Three tabs: **Search** compares BM25, dense and hybrid side by side, with each
-passage's language, pages and extraction warnings. **Write questions** lets you type
-a question, tick the passages that answer it and save it to `questions.jsonl`; the
-app only saves what you entered, and refuses anything the validator rejects.
-**Results** shows past evaluation runs.
+The **Search** page is for end users: one question box, and results showing only
+the document, the page and the text. It searches with the method set in the
+config's `app` section (hybrid by default).
+
+The **Admin** tab holds the benchmark tools: compare BM25, dense and hybrid side
+by side (with scores, languages and extraction warnings), write questions and tick
+the passages that answer them (the app only saves what you entered, and refuses
+anything the validator rejects), and browse past evaluation runs.
 
 ## Writing the questions
 
