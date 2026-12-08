@@ -2,6 +2,12 @@
 
 All notable changes. Dates are when a step is merged into `main`.
 
+## Unreleased: reranking
+
+- `rerank` retriever: a multilingual cross-encoder rescores the top 50 candidates of
+  a first-stage system (hybrid by default); new `hybrid_rerank` system in the default
+  config (#6).
+
 ## Unreleased: local interface
 
 - `arag app` (`make app`): a Gradio interface. A plain Search page for end users,

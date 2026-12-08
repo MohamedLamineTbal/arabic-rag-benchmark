@@ -54,10 +54,12 @@ flowchart LR
     E --> G[Dense e5]
     F --> H[Hybrid RRF]
     G --> H
+    H --> R[Cross-encoder rerank]
     Q[questions.jsonl<br/>written by hand] -->|arag evaluate| I[results/run_id]
     F --> I
     G --> I
     H --> I
+    R --> I
 ```
 
 - **Extraction:** PyMuPDF, page by page, cached by file hash. Each page is checked
@@ -67,7 +69,9 @@ flowchart LR
 - **Normalization:** six Arabic rules, each switchable in the config, applied the same
   way to questions and passages.
 - **Retrievers:** BM25 (`rank_bm25`), dense (`intfloat/multilingual-e5-small`,
-  embeddings cached on disk), and hybrid with reciprocal rank fusion.
+  embeddings cached on disk), hybrid with reciprocal rank fusion, and a multilingual
+  cross-encoder that reranks the top 50 hybrid results. Models are pinned to exact
+  versions.
 - **Evaluation:** recall, hit, MRR and nDCG at 1/5/10, overall and per question
   category, with seeded bootstrap 95% intervals. Systems are compared with a paired
   bootstrap and only called better when the whole interval of the difference is
