@@ -3,6 +3,23 @@
 Newest first. Every entry: date, hypothesis, change, result, conclusion.
 Experiments that did not work stay in the log.
 
+## 2026-12-08 (planned): Cross-lingual gap on twin pairs
+
+- **Hypothesis.** Cross-lingual retrieval (Arabic question → English passage, and
+  English question → Arabic passage) finds fewer answers than the same fact asked in
+  Arabic about the Arabic passage. BM25 should lose almost everything across
+  languages; dense and hybrid with a multilingual model should lose less (research
+  question 3, #10).
+- **Change.** Questions on the paired Arabic/English documents (Jarir report, labor
+  regulations), each `ar_to_en` / `en_to_ar` question linked by a person to a
+  `simple_ar` twin (`pair`, decision 014). Every run reports, per system and direction,
+  cross-lingual minus twin on the headline metric, with a seeded paired bootstrap 95%
+  interval (1,000 resamples).
+- **Result.** Not run yet: no numbers until the twin pairs are written by hand in
+  `data/qrels/questions.jsonl`. The tooling is in place and tested on fixture questions.
+- **Conclusion.** Pending. A gap is claimed only where its interval excludes zero; with
+  few pairs, expect wide intervals.
+
 ## 2026-12-08: First ingestion of the ten documents
 
 - **Hypothesis.** PyMuPDF extracts the Arabic PDFs well enough to search them.
