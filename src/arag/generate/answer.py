@@ -61,7 +61,7 @@ class Claim(BaseModel):
 
 
 class _Reply(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)  # "true" is not a boolean
 
     abstain: bool
     claims: list[Claim]
