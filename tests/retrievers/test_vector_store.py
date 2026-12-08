@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from arag.retrievers.vector_store import NumpyIndex
+from arag.retrievers.vector_store import NumpyIndex, top_k_from_backend
 
 
 def _unit(rows: list[list[float]]) -> np.ndarray:
@@ -26,3 +26,40 @@ def test_numpy_index_breaks_ties_by_corpus_order() -> None:
 def test_numpy_index_rejects_misaligned_ids() -> None:
     with pytest.raises(ValueError, match="2 ids but 3 vectors"):
         NumpyIndex(["a", "b"], _unit([[1, 0], [0, 1], [1, 1]]))
+
+
+class ReverseTieBackend:
+    """A fake vector database: exact scores, but equal scores in reverse corpus order."""
+
+    def __init__(self, vectors: np.ndarray, query: np.ndarray) -> None:
+        self.scores = (vectors @ query).astype(np.float64)
+        self.limits: list[int] = []
+
+    def __call__(self, limit: int) -> list[tuple[int, float]]:
+        self.limits.append(limit)
+        order = sorted(range(len(self.scores)), key=lambda i: (-self.scores[i], -i))
+        return [(i, float(self.scores[i])) for i in order[:limit]]
+
+
+@pytest.mark.parametrize("seed", range(30))
+def test_top_k_from_backend_matches_numpy_despite_backend_tie_order(seed: int) -> None:
+    rng = np.random.default_rng(seed)
+    vectors = rng.integers(0, 2, size=(25, 3)).astype(np.float32)  # many equal scores
+    ids = [f"p{i}" for i in range(25)]
+    query = rng.integers(0, 2, size=3).astype(np.float32)
+    for k in (0, 1, 2, 5, 12, 25, 40):
+        expected = NumpyIndex(ids, vectors).search(query, k)
+        actual = top_k_from_backend(ids, k, ReverseTieBackend(vectors, query))
+        assert actual == expected
+
+
+def test_top_k_from_backend_widens_only_while_the_next_point_ties() -> None:
+    vectors = np.array([[1.0], [0.5], [0.5], [0.5], [0.5], [0.1]], dtype=np.float32)
+    backend = ReverseTieBackend(vectors, np.ones(1, dtype=np.float32))
+    hits = top_k_from_backend([f"p{i}" for i in range(6)], 2, backend)
+    assert [h.passage_id for h in hits] == ["p0", "p1"]
+    assert backend.limits == [3, 6]  # 3rd point tied with the 2nd, so ask for more
+
+    distinct = ReverseTieBackend(_unit([[1, 0], [1, 1], [0, 1]]), _unit([[1, 0]])[0])
+    top_k_from_backend(["a", "b", "c"], 1, distinct)
+    assert distinct.limits == [2]  # no tie: one query
