@@ -13,7 +13,8 @@ import numpy as np
 
 from arag.config import Config
 from arag.eval.bootstrap import Interval, bootstrap_mean, excludes_zero, paired_bootstrap_diff
-from arag.eval.metrics import first_relevant_rank, query_metrics
+from arag.eval.labels import map_relevance
+from arag.eval.metrics import Relevant, first_relevant_rank, query_metrics
 from arag.eval.qrels import CATEGORIES, Question, check_questions, load_questions
 from arag.eval.report import render_summary
 from arag.ingest.extract import file_sha256
@@ -63,8 +64,61 @@ def load_checked_questions(cfg: Config, passages: list[Passage]) -> list[Questio
     return questions
 
 
+@dataclass
+class Labels:
+    """The relevance used for scoring, and the passages the labels refer to."""
+
+    relevance: dict[str, Relevant]
+    passages: dict[str, Passage]
+    chunking: str
+    mapped: bool
+    unmapped: list[str] = field(default_factory=list)
+
+
+def resolve_labels(cfg: Config, passages: list[Passage]) -> tuple[list[Question], Labels]:
+    """Load the questions and the relevance to score them with.
+
+    When the labels were written on another chunking (`evaluation.labels`), each
+    labelled passage is mapped to the overlapping passages of this chunking.
+
+    Raises:
+        QuestionsError: when the questions file is missing or invalid.
+        FileNotFoundError: when the labels' chunking has not been ingested.
+    """
+    settings = cfg.evaluation.labels
+    if settings is None or settings.chunking == cfg.chunking:
+        questions = load_checked_questions(cfg, passages)
+        relevance: dict[str, Relevant] = {q.qid: set(q.relevant) for q in questions}
+        by_id = {p.passage_id: p for p in passages}
+        return questions, Labels(relevance, by_id, cfg.chunking.tag(), mapped=False)
+    label_file = passages_path(cfg, settings.chunking)
+    if not label_file.is_file():
+        raise FileNotFoundError(
+            f"{label_file} not found; the labels refer to that chunking, so ingest it "
+            "first (e.g. `arag ingest -c configs/default.yaml`)"
+        )
+    label_passages = read_passages(label_file)
+    questions = load_checked_questions(cfg, label_passages)
+    groups, unmapped = map_relevance(questions, label_passages, passages, settings.min_overlap)
+    if unmapped:
+        logger.warning("%d labelled passages overlap no passage enough", len(unmapped))
+    labels = Labels(
+        {qid: g for qid, g in groups.items()},
+        {p.passage_id: p for p in label_passages},
+        settings.chunking.tag(),
+        mapped=True,
+        unmapped=unmapped,
+    )
+    return questions, labels
+
+
 def run_system(
-    name: str, retriever: Retriever, questions: list[Question], top_k: int, ks: list[int]
+    name: str,
+    retriever: Retriever,
+    questions: list[Question],
+    relevance: dict[str, Relevant],
+    top_k: int,
+    ks: list[int],
 ) -> list[QueryResult]:
     """Search every question and score the answerable ones.
 
@@ -72,6 +126,7 @@ def run_system(
         name: the system's name.
         retriever: the built retriever.
         questions: all questions, including no_answer ones.
+        relevance: what counts as relevant, per answerable question id.
         top_k: how many passages to retrieve.
         ks: cut-offs to score.
 
@@ -84,7 +139,7 @@ def run_system(
         hits = retriever.search(q.question, top_k)
         latency = (time.perf_counter() - start) * 1000.0
         ranked = [h.passage_id for h in hits]
-        scores = query_metrics(ranked, set(q.relevant), ks) if q.relevant else {}
+        scores = query_metrics(ranked, relevance[q.qid], ks) if q.relevant else {}
         results.append(QueryResult(name, q, ranked, latency, scores))
     return results
 
@@ -171,11 +226,15 @@ def summarize(results: dict[str, list[QueryResult]], cfg: Config) -> dict[str, o
 
 
 def write_per_query(
-    path: Path, results: dict[str, list[QueryResult]], passages: dict[str, Passage]
+    path: Path,
+    results: dict[str, list[QueryResult]],
+    passages: dict[str, Passage],
+    labels: Labels,
 ) -> None:
     """Write one CSV row per system and question, with what was retrieved and why it may fail.
 
-    Rows are never dropped: no_answer questions and misses are kept.
+    Rows are never dropped: no_answer questions and misses are kept. `relevant` lists the
+    labelled passage ids, from the labels' chunking.
     """
     metric_names = sorted({m for rows in results.values() for r in rows for m in r.metrics})
     columns = [
@@ -188,9 +247,10 @@ def write_per_query(
         writer.writeheader()
         for rows in results.values():
             for r in rows:
-                relevant = [passages[pid] for pid in r.question.relevant]
+                relevant = [labels.passages[pid] for pid in r.question.relevant]
                 top1 = passages[r.ranked[0]] if r.ranked else None
-                rank = first_relevant_rank(r.ranked, set(r.question.relevant))
+                wanted = labels.relevance.get(r.question.qid, set())
+                rank = first_relevant_rank(r.ranked, wanted)
                 writer.writerow(
                     {
                         "system": r.system,
@@ -232,14 +292,15 @@ def evaluate(
 
     Raises:
         QuestionsError: when the questions file is missing or invalid.
-        FileNotFoundError: when ingestion has not been run.
+        FileNotFoundError: when ingestion has not been run, for this chunking or the
+            labels' chunking.
     """
     seed_everything(cfg.seed)
     passages_file = passages_path(cfg)
     if not passages_file.is_file():
         raise FileNotFoundError(f"{passages_file} not found; run `arag ingest` first")
     passages = read_passages(passages_file)
-    questions = load_checked_questions(cfg, passages)
+    questions, labels = resolve_labels(cfg, passages)
 
     # Models are loaded before any timing; a passed encoder (tests) serves every system.
     encoders = encoder if encoder is not None else shared_encoders(cfg.evaluation.systems, cfg)
@@ -253,7 +314,12 @@ def evaluate(
         index_seconds[system.name] = time.perf_counter() - start
         logger.info("Built %s in %.1fs", system.name, index_seconds[system.name])
         results[system.name] = run_system(
-            system.name, retriever, questions, cfg.retrieval.top_k, cfg.evaluation.ks
+            system.name,
+            retriever,
+            questions,
+            labels.relevance,
+            cfg.retrieval.top_k,
+            cfg.evaluation.ks,
         )
 
     run_id = make_run_id(name, datetime.now())
@@ -262,11 +328,19 @@ def evaluate(
     summary = summarize(results, cfg)
     summary["run_id"] = run_id
     summary["index_seconds"] = index_seconds
+    summary["labels"] = {
+        "chunking": labels.chunking,
+        "evaluated_chunking": cfg.chunking.tag(),
+        "mapped_by_overlap": labels.mapped,
+        "min_overlap": cfg.evaluation.labels.min_overlap if cfg.evaluation.labels else None,
+        "unmapped": labels.unmapped,
+    }
     summary["inputs_sha256"] = {
         "passages": file_sha256(passages_file),
         "questions": file_sha256(cfg.paths.qrels_path),
     }
     (run_dir / "metrics.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    write_per_query(run_dir / "per_query.csv", results, {p.passage_id: p for p in passages})
+    by_id = {p.passage_id: p for p in passages}
+    write_per_query(run_dir / "per_query.csv", results, by_id, labels)
     (run_dir / "summary.md").write_text(render_summary(summary), encoding="utf-8")
     return run_dir

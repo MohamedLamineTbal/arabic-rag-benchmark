@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from typer.testing import CliRunner
 
 from arag.cli import app
@@ -147,3 +148,48 @@ def test_cli_from_download_folder_to_results(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     assert "bm25_no_alef" in result.output
     assert "results ->" in result.output
+
+
+def test_labels_carry_over_to_another_chunking(tmp_path: Path) -> None:
+    """Questions labelled on 14-word chunks are scored on 8-word chunks by text overlap."""
+    bm25_only = [{"name": "bm25", "retriever": "bm25"}]
+    label_cfg = load_config(_small_chunk_config(tmp_path, bm25_only))
+    install_fixture_documents(label_cfg)
+    label_passages, _ = ingest_all(label_cfg)
+    _write_questions(label_cfg, label_passages)
+
+    data = yaml.safe_load(_small_chunk_config(tmp_path, bm25_only).read_text(encoding="utf-8"))
+    data["evaluation"]["labels"] = {"chunking": dict(data["chunking"]), "min_overlap": 0.5}
+    data["chunking"].update({"target_words": 8})
+    config_path = write_config(tmp_path, data)
+    cfg = load_config(config_path)
+    passages, _ = ingest_all(cfg)
+    assert {p.passage_id for p in passages} != {p.passage_id for p in label_passages}
+
+    run_dir = evaluate(cfg, config_path, "rechunked")
+    metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+    labels = metrics["labels"]
+    assert labels["mapped_by_overlap"] is True
+    assert labels["chunking"] != labels["evaluated_chunking"]
+    assert labels["unmapped"] == []
+    bm25 = metrics["systems"]["bm25"]["overall"]
+    assert bm25["hit@10"]["mean"] > 0  # labelled answers are still found on new chunks
+    with (run_dir / "per_query.csv").open(encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 5
+    assert rows[0]["relevant"] in {p.passage_id for p in label_passages}
+
+
+def test_missing_label_chunking_stops_the_run(tmp_path: Path) -> None:
+    data = default_config_dict()
+    data["evaluation"]["systems"] = [{"name": "bm25", "retriever": "bm25"}]
+    data["evaluation"]["baseline"] = "bm25"
+    data.pop("app")
+    data["evaluation"]["labels"] = {"chunking": dict(data["chunking"]), "min_overlap": 0.5}
+    data["chunking"].update({"target_words": 100})
+    config_path = write_config(tmp_path, data)
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    ingest_all(cfg)
+    with pytest.raises(FileNotFoundError, match="labels refer to that chunking"):
+        evaluate(cfg, config_path, "x")
