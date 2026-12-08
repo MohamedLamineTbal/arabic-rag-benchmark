@@ -21,7 +21,6 @@ TRACKED_PACKAGES = (
     "pymupdf",
     "rank-bm25",
     "sentence-transformers",
-    "faiss-cpu",
     "torch",
     "pydantic",
 )
