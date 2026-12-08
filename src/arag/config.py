@@ -134,6 +134,7 @@ class RetrievalConfig(StrictModel):
     dense: DenseConfig
     hybrid: HybridConfig
     rerank: RerankConfig | None = None
+    dense_variants: dict[str, DenseConfig] = Field(default_factory=dict)  # other models
 
 
 class SystemConfig(StrictModel):
@@ -142,6 +143,7 @@ class SystemConfig(StrictModel):
     name: str = Field(pattern=r"^[a-z0-9_]+$")
     retriever: RetrieverName
     normalization: NormalizationOverride = NormalizationOverride()
+    dense_model: str | None = None  # a key of retrieval.dense_variants; None = retrieval.dense
 
 
 class EvaluationConfig(StrictModel):
@@ -193,6 +195,23 @@ class Config(StrictModel):
         if max(self.evaluation.ks) > self.retrieval.top_k:
             raise ValueError("retrieval.top_k must be at least the largest k in evaluation.ks")
         return self
+
+    @model_validator(mode="after")
+    def _dense_models_exist(self) -> Self:
+        variants = self.retrieval.dense_variants
+        for system in self.evaluation.systems:
+            if system.dense_model is not None and system.dense_model not in variants:
+                raise ValueError(
+                    f"system {system.name!r} uses dense_model {system.dense_model!r}, "
+                    f"which is not in retrieval.dense_variants {sorted(variants)}"
+                )
+        return self
+
+    def dense_for(self, system: SystemConfig) -> DenseConfig:
+        """Return the embedding model settings the system uses."""
+        if system.dense_model is None:
+            return self.retrieval.dense
+        return self.retrieval.dense_variants[system.dense_model]
 
     @model_validator(mode="after")
     def _rerank_is_configured(self) -> Self:

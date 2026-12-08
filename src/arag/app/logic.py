@@ -21,8 +21,9 @@ from arag.retrievers.base import Retriever
 from arag.retrievers.dense import Encoder
 from arag.retrievers.factory import (
     build_retriever,
+    model_key,
     needs_model_extra,
-    shared_encoder,
+    shared_encoders,
     shared_scorer,
     uses_dense,
     uses_rerank,
@@ -74,6 +75,7 @@ class SearchService:
         documents = load_documents(csv_path) if csv_path.is_file() else []
         self.titles = {d.doc_id: d.title for d in documents}
         self._encoder = encoder
+        self._encoders: dict[str, Encoder] = {}
         self._scorer = scorer
         self._retrievers: dict[str, Retriever] = {}
 
@@ -102,12 +104,13 @@ class SearchService:
     def _retriever(self, name: str) -> Retriever:
         if name not in self._retrievers:
             system = next(s for s in self.cfg.evaluation.systems if s.name == name)
-            if self._encoder is None and uses_dense(system, self.cfg):
-                self._encoder = shared_encoder([system], self.cfg)
+            needs_load = self._encoder is None and uses_dense(system, self.cfg)
+            if needs_load and model_key(self.cfg.dense_for(system)) not in self._encoders:
+                self._encoders.update(shared_encoders([system], self.cfg))
             if self._scorer is None and uses_rerank(system):
                 self._scorer = shared_scorer([system], self.cfg)
             self._retrievers[name] = build_retriever(
-                system, self.passages, self.cfg, self._encoder, self._scorer
+                system, self.passages, self.cfg, self._encoder or self._encoders, self._scorer
             )
         return self._retrievers[name]
 

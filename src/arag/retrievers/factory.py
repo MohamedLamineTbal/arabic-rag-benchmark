@@ -1,6 +1,8 @@
 """Build the retriever a system config asks for."""
 
-from arag.config import Config, SystemConfig
+from collections.abc import Mapping
+
+from arag.config import Config, DenseConfig, SystemConfig
 from arag.passages import Passage
 from arag.retrievers.base import Retriever
 from arag.retrievers.bm25 import BM25Retriever
@@ -33,12 +35,26 @@ def needs_model_extra(system: SystemConfig, cfg: Config) -> bool:
     return uses_dense(system, cfg) or uses_rerank(system)
 
 
-def shared_encoder(systems: list[SystemConfig], cfg: Config) -> Encoder | None:
-    """Load the configured embedding model once if any system needs it, else return None."""
-    if not any(uses_dense(s, cfg) for s in systems):
-        return None
-    dense = cfg.retrieval.dense
-    return SentenceTransformerEncoder(dense.model, dense.revision, dense.device)
+def model_key(params: DenseConfig) -> str:
+    """Return the name that identifies an embedding model version."""
+    return f"{params.model}@{params.revision}"
+
+
+def load_encoder(params: DenseConfig) -> Encoder:
+    """Load one embedding model at its pinned revision."""
+    return SentenceTransformerEncoder(params.model, params.revision, params.device)
+
+
+def shared_encoders(systems: list[SystemConfig], cfg: Config) -> dict[str, Encoder]:
+    """Load each embedding model the systems need once, keyed by `model_key`."""
+    encoders: dict[str, Encoder] = {}
+    for system in systems:
+        if uses_dense(system, cfg):
+            params = cfg.dense_for(system)
+            key = model_key(params)
+            if key not in encoders:
+                encoders[key] = load_encoder(params)
+    return encoders
 
 
 def shared_scorer(systems: list[SystemConfig], cfg: Config) -> Scorer | None:
@@ -52,7 +68,7 @@ def build_retriever(
     system: SystemConfig,
     passages: list[Passage],
     cfg: Config,
-    encoder: Encoder | None = None,
+    encoder: Encoder | Mapping[str, Encoder] | None = None,
     scorer: Scorer | None = None,
 ) -> Retriever:
     """Return the retriever for `system`, indexed on `passages`.
@@ -61,8 +77,9 @@ def build_retriever(
         system: which retriever and normalization to use.
         passages: the corpus.
         cfg: the experiment config.
-        encoder: the embedding model, loaded once and shared between systems (see
-            `shared_encoder`); tests pass a small fake. Loaded here if not given.
+        encoder: embedding models loaded once and shared between systems, keyed by
+            `model_key` (see `shared_encoders`), or one model for every dense system
+            (tests pass a small fake). Loaded here when missing.
         scorer: the cross-encoder, likewise shared (see `shared_scorer`).
 
     Returns:
@@ -74,9 +91,12 @@ def build_retriever(
     def make(kind: str) -> Retriever:
         if kind == "bm25":
             return BM25Retriever(passages, retrieval.bm25, norm)
-        dense = retrieval.dense
-        model = encoder or SentenceTransformerEncoder(dense.model, dense.revision, dense.device)
-        return DenseRetriever(passages, model, retrieval.dense, norm, cfg.paths.cache_dir)
+        params = cfg.dense_for(system)
+        if encoder is None or isinstance(encoder, Mapping):
+            model = (encoder or {}).get(model_key(params)) or load_encoder(params)
+        else:
+            model = encoder
+        return DenseRetriever(passages, model, params, norm, cfg.paths.cache_dir)
 
     def make_stage(kind: str) -> Retriever:
         if kind == "hybrid":
