@@ -29,8 +29,11 @@ SWAPPED_LA = re.compile(WORD_START + "([وف]?إ?)ال" + WORD_END)
 # The definite article with the light proclitics that attach to it (و ف ب ك, and
 # ل, which merges with the article into لل). Longest first so وال wins over ال.
 # Letters only: tatweel (U+0640) does not count, so الـي (إلى stretched) is kept.
+# A tatweel right after the article goes with it (الـمادة → مادة).
 ARABIC_LETTER = "[\u0621-\u063a\u0641-\u064a]"
-ARTICLE_PREFIX = re.compile(WORD_START + "(?:[وفبك]?ال|[وف]?لل)(?=" + ARABIC_LETTER + "{2})")
+ARTICLE_PREFIX = re.compile(
+    WORD_START + "(?:[وفبك]?ال|[وف]?لل)ـ*(?=(?:ـ*" + ARABIC_LETTER + "){2})"
+)
 
 
 def normalize_alef(text: str) -> str:

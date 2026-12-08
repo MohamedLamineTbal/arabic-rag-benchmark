@@ -138,6 +138,8 @@ def test_repair_lam_alef_inside_a_sentence() -> None:
         ("وللعامل", "عامل"),
         ("فللموظف", "موظف"),
         ("اللغة", "لغة"),  # only the article goes, the word's own lam stays
+        ("الـمـادة", "مـادة"),  # tatweel after the article goes with it
+        ("الـى", "الـى"),  # one letter after the tatweel: kept
     ],
 )
 def test_strip_article_prefix(word: str, stem: str) -> None:
