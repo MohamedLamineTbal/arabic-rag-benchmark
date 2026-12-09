@@ -84,6 +84,19 @@ def test_app_section_is_optional(tmp_path: Path) -> None:
     assert load_config(write_config(tmp_path, data)).app is None
 
 
+def test_api_section_is_optional(tmp_path: Path) -> None:
+    data = default_config_dict()
+    del data["api"]
+    assert load_config(write_config(tmp_path, data)).api is None
+
+
+def test_api_search_results_fit_top_k(tmp_path: Path) -> None:
+    data = default_config_dict()
+    data["api"]["search_results"] = data["retrieval"]["top_k"] + 1
+    with pytest.raises(ValueError, match="search_results"):
+        load_config(write_config(tmp_path, data))
+
+
 def test_dense_model_revision_must_be_a_commit(tmp_path: Path) -> None:
     data = default_config_dict()
     data["retrieval"]["dense"]["revision"] = "main"

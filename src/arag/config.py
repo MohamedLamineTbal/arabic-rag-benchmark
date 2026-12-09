@@ -205,6 +205,15 @@ class AppConfig(StrictModel):
     preview_chars: int = Field(gt=0)
 
 
+class ApiConfig(StrictModel):
+    """Settings for the HTTP API (`arag serve`)."""
+
+    host: str = Field(min_length=1)
+    port: int = Field(gt=0, lt=65536)
+    cors_origins: list[str]  # web frontends allowed to call the API from a browser
+    search_results: int = Field(gt=0)  # passages per system when a search names no k
+
+
 class Config(StrictModel):
     seed: int
     paths: PathsConfig
@@ -218,6 +227,7 @@ class Config(StrictModel):
     retrieval: RetrievalConfig
     evaluation: EvaluationConfig
     app: AppConfig | None = None
+    api: ApiConfig | None = None
 
     @model_validator(mode="after")
     def _top_k_covers_ks(self) -> Self:
@@ -257,6 +267,12 @@ class Config(StrictModel):
         names = [s.name for s in self.evaluation.systems]
         if self.app is not None and self.app.search_system not in names:
             raise ValueError(f"app.search_system {self.app.search_system!r} is not one of {names}")
+        return self
+
+    @model_validator(mode="after")
+    def _api_results_fit_top_k(self) -> Self:
+        if self.api is not None and self.api.search_results > self.retrieval.top_k:
+            raise ValueError("api.search_results must be at most retrieval.top_k")
         return self
 
     def normalization_for(self, system: SystemConfig) -> NormalizationConfig:
