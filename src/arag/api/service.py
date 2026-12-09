@@ -20,7 +20,7 @@ from typing import Any
 
 import yaml
 
-from arag.api.drafts import apply_draft, describe_detail, render_yaml
+from arag.api.drafts import apply_draft, describe_detail, labels_chunking, render_yaml
 from arag.api.schemas import (
     NAME_PATTERN,
     ConfigDetail,
@@ -40,13 +40,14 @@ from arag.api.schemas import (
 from arag.app.logic import SearchService, list_runs, load_run, runnable_systems
 from arag.config import Config, load_config
 from arag.eval.runner import evaluate
-from arag.ingest.pipeline import passages_path
+from arag.ingest.pipeline import ingest_all, passages_path
 from arag.retrievers.dense import Encoder
 from arag.retrievers.rerank import Scorer
 
 logger = logging.getLogger(__name__)
 
 Runner = Callable[[Config, Path, str], Path]
+Ingester = Callable[[Config], None]
 NAME = re.compile(NAME_PATTERN)
 
 
@@ -366,13 +367,35 @@ class RunStore:
         )
 
 
+def ingest_missing(cfg: Config) -> None:
+    """Write the passages a run needs and that do not exist yet.
+
+    That is the config's chunking and, when labels are mapped from another chunking,
+    that one too. Only passages files are written: the committed ingestion report is
+    left as it is.
+    """
+    needed = [cfg, cfg.model_copy(update={"chunking": labels_chunking(cfg)})]
+    for one in needed:
+        if not passages_path(one).is_file():
+            logger.info("ingesting %s", one.chunking.tag())
+            ingest_all(one)
+
+
 class EvaluationJobs:
     """Evaluations started from the API, run in the background one at a time."""
 
-    def __init__(self, registry: ConfigRegistry, runner: Runner = evaluate) -> None:
-        """Args: registry: the configs requests may name. runner: runs one evaluation."""
+    def __init__(
+        self,
+        registry: ConfigRegistry,
+        runner: Runner = evaluate,
+        ingester: Ingester = ingest_missing,
+    ) -> None:
+        """Args: registry: the configs requests may name. runner: runs one evaluation.
+        ingester: writes missing passages before the run.
+        """
         self.registry = registry
         self.runner = runner
+        self.ingester = ingester
         self._jobs: dict[str, EvaluationJob] = {}
         self._threads: dict[str, threading.Thread] = {}
         self._lock = threading.Lock()
@@ -416,14 +439,20 @@ class EvaluationJobs:
     def _run(self, job_id: str, cfg: Config, path: Path, name: str) -> None:
         update: dict[str, Any]
         try:
+            if not _ingested(cfg):
+                self._set(job_id, {"stage": "ingesting"})
+                self.ingester(cfg)
+                self._set(job_id, {"stage": "evaluating"})
             run_dir = self.runner(cfg, path, name)
             update = {"status": "succeeded", "run_id": run_dir.name}
         except Exception as exc:  # any failure is reported on the job, never lost
             logger.exception("evaluation %s failed", job_id)
             update = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+        self._set(job_id, {**update, "stage": "finished", "finished_at": now_iso()})
+
+    def _set(self, job_id: str, update: dict[str, Any]) -> None:
         with self._lock:
-            done = self._jobs[job_id].model_copy(update={**update, "finished_at": now_iso()})
-            self._jobs[job_id] = done
+            self._jobs[job_id] = self._jobs[job_id].model_copy(update=update)
 
     def list_all(self) -> list[EvaluationJob]:
         """Return every job, newest first."""
@@ -447,6 +476,11 @@ class EvaluationJobs:
         if thread is not None:
             thread.join(timeout)
         return self.get(job_id)
+
+
+def _ingested(cfg: Config) -> bool:
+    labels = cfg.model_copy(update={"chunking": labels_chunking(cfg)})
+    return passages_path(cfg).is_file() and passages_path(labels).is_file()
 
 
 @dataclass

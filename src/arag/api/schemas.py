@@ -185,6 +185,7 @@ class SavedConfig(BaseModel):
 
 
 JobStatus = Literal["running", "succeeded", "failed"]
+JobStage = Literal["ingesting", "evaluating", "finished"]
 
 
 class EvaluationJob(BaseModel):
@@ -194,6 +195,9 @@ class EvaluationJob(BaseModel):
     config: str
     name: str
     status: JobStatus
+    stage: JobStage = Field(
+        default="evaluating", description="ingesting passages first, then evaluating."
+    )
     started_at: str
     finished_at: str | None = None
     run_id: str | None = None

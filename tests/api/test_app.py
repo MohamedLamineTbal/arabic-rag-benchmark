@@ -157,7 +157,7 @@ def test_save_a_config_from_the_lab_then_evaluate_it(client: TestClient, served:
         if job["status"] != "running":
             break
         time.sleep(0.05)
-    assert job["status"] == "succeeded", job
+    assert job["status"] == "succeeded" and job["stage"] == "finished", job
 
 
 def test_config_detail_unknown(client: TestClient) -> None:
