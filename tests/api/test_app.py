@@ -41,6 +41,7 @@ def test_health_and_docs(client: TestClient) -> None:
         "/runs/{run_id}",
         "/runs/{run_id}/queries",
         "/runs/{run_id}/failures",
+        "/compare",
         "/evaluations",
         "/evaluations/{job_id}",
     } <= set(paths)
@@ -121,6 +122,11 @@ def test_evaluate_then_read_the_run(client: TestClient) -> None:
     rows = client.get(f"/runs/{run_id}/queries", params={"system": "bm25"}).json()["rows"]
     assert [r["qid"] for r in rows] == ["t1", "t2", "t3"]
     assert "failures_md" in client.get(f"/runs/{run_id}/failures").json()
+    pair = {"a": run_id, "b": run_id, "system_a": "bm25", "system_b": "dense", "metric": "recall@5"}
+    compared = client.get("/compare", params=pair).json()
+    assert compared["paired"] and compared["overall"]["n"] == 2
+    assert client.get("/compare", params={**pair, "metric": "nope@1"}).status_code == 422
+    assert client.get("/compare", params={**pair, "b": "missing"}).status_code == 404
 
 
 def test_unknown_run_and_job(client: TestClient) -> None:

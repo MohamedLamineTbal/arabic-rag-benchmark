@@ -180,6 +180,49 @@ def test_runs_read_as_written(served: Path) -> None:
     assert failures.counts == detail.metrics["failures"]
 
 
+def test_failure_records_and_older_runs_without_them(served: Path) -> None:
+    run_dir = _run(served)
+    store = RunStore(run_dir.parent)
+    records = store.failures(run_dir.name).failures
+    assert records is not None
+    lines = (run_dir / "failures.jsonl").read_text(encoding="utf-8").splitlines()
+    assert records == [json.loads(line) for line in lines]
+    (run_dir / "failures.jsonl").unlink()  # runs made before failures.jsonl existed
+    assert store.failures(run_dir.name).failures is None
+
+
+def test_compare_inside_one_run_matches_metrics_json(served: Path) -> None:
+    run_dir = _run(served)
+    store = RunStore(run_dir.parent)
+    metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+    for system, by_metric in metrics["comparisons_vs_baseline"].items():
+        result = store.compare(run_dir.name, metrics["baseline"], run_dir.name, system, "mrr@10")
+        written = by_metric["mrr@10"]
+        assert result.paired and result.overall is not None
+        # per_query.csv keeps six decimals, so the recomputed interval may differ in the 7th
+        assert result.overall.mean == pytest.approx(written["mean"], abs=1e-6)
+        assert result.overall.low == pytest.approx(written["low"], abs=1e-6)
+        assert result.overall.high == pytest.approx(written["high"], abs=1e-6)
+        assert result.overall.ci_excludes_zero == written["ci_excludes_zero"]
+
+
+def test_compare_two_runs_and_errors(served: Path) -> None:
+    first, second = _run(served, "one"), _run(served, "two")
+    store = RunStore(first.parent)
+    result = store.compare(first.name, "bm25", second.name, "bm25", "recall@5")
+    assert result.paired and result.overall is not None and result.overall.mean == 0.0
+    assert result.seed == load_config(served).seed
+    with pytest.raises(NotFoundError):
+        store.compare(first.name, "bm25", "missing", "bm25", "recall@5")
+    with pytest.raises(ValueError):
+        store.compare(first.name, "nope", second.name, "bm25", "recall@5")
+    run = json.loads((first / "run.json").read_text(encoding="utf-8"))
+    del run["seed"]
+    (first / "run.json").write_text(json.dumps(run), encoding="utf-8")
+    with pytest.raises(ConflictError, match="seed"):
+        store.compare(first.name, "bm25", second.name, "bm25", "recall@5")
+
+
 def test_run_without_failure_report(served: Path) -> None:
     run_dir = _run(served)
     (run_dir / "failures.md").unlink()

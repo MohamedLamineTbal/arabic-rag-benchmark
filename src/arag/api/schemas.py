@@ -112,6 +112,37 @@ class FailureReport(BaseModel):
     run_id: str
     counts: dict[str, Any] | None = Field(description="The failures section of metrics.json.")
     failures_md: str
+    failures: list[dict[str, Any]] | None = Field(
+        default=None,
+        description="failures.jsonl as written, one record per miss; None for older runs.",
+    )
+
+
+class DifferenceOut(BaseModel):
+    mean: float
+    low: float
+    high: float
+    n: int
+    ci_excludes_zero: bool
+
+
+class RunComparison(BaseModel):
+    """Two systems, from one run or two, on the same questions: difference is b minus a."""
+
+    a: str
+    system_a: str
+    b: str
+    system_b: str
+    metric: str
+    seed: int = Field(description="Seed of run a, used for every interval.")
+    samples: int = Field(description="Bootstrap resamples of run a.")
+    confidence: float
+    paired: bool = Field(description="False when the sides scored different questions.")
+    reason: str | None
+    only_a: list[str]
+    only_b: list[str]
+    overall: DifferenceOut | None
+    per_category: dict[str, DifferenceOut]
 
 
 class EvaluationRequest(Request):

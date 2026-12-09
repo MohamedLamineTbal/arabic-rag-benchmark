@@ -31,6 +31,7 @@ from arag.api.schemas import (
     QueryRows,
     QuestionCreate,
     Questions,
+    RunComparison,
     RunDetail,
     RunSummary,
     SavedConfig,
@@ -104,6 +105,9 @@ def add_routes(app: FastAPI, state: ApiState) -> None:
     ) -> QueryRows:
         return state.runs.queries(run_id, system, category)
 
+    def compare_runs(a: str, system_a: str, b: str, system_b: str, metric: str) -> RunComparison:
+        return state.runs.compare(a, system_a, b, system_b, metric)
+
     def run_failures(run_id: str) -> FailureReport:
         return state.runs.failures(run_id)
 
@@ -126,6 +130,7 @@ def add_routes(app: FastAPI, state: ApiState) -> None:
         ("/runs/{run_id}", run, "GET", "runs", "A run's files as written"),
         ("/runs/{run_id}/queries", run_queries, "GET", "runs", "Per-query rows"),
         ("/runs/{run_id}/failures", run_failures, "GET", "runs", "Failure report"),
+        ("/compare", compare_runs, "GET", "runs", "Paired difference of two systems"),
         ("/evaluations", start_evaluation, "POST", "evaluations", "Start an evaluation"),
         ("/evaluations", evaluations, "GET", "evaluations", "Evaluation jobs"),
         ("/evaluations/{job_id}", evaluation, "GET", "evaluations", "One evaluation job"),
