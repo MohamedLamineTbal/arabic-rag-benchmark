@@ -42,6 +42,10 @@ Categories: `simple_ar`, `ar_to_en`, `en_to_ar`, `mixed_lang`, `spelling_variant
    uv run arag validate-questions -c configs/default.yaml
    ```
 
+   The app's Admin tab and the API (`POST /configs/{name}/questions`) can append the
+   line for you: they save exactly what you submitted, and only if the same validator
+   accepts it.
+
 ## Important
 
 - Passage ids come from chunking. If chunking settings change, ids change and
