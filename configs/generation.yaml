@@ -118,6 +118,8 @@ generation:
       timeout_s: 120
       max_retries: 2
     prompt_file: prompts/judge_v1.yaml
+    labels_path: data/qrels/judge_labels.jsonl  # human labels of judge decisions (by hand)
+    sample_size: 60                             # decisions per labelling sheet
 
 app:
   search_system: hybrid    # the method end users search with in `arag app`

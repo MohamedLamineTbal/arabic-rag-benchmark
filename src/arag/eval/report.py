@@ -150,6 +150,8 @@ def _quality_lines(quality: dict[str, Any], judge: dict[str, Any] | None) -> lis
             f"prompt {', '.join(judge['prompt_version']) or 'none'}. "
             f"Decisions: {decisions or 'none'}. Every decision is in judgments.jsonl.",
         ]
+        if "agreement" in judge:
+            lines += render_agreement(judge["agreement"])
     for name in names:
         lines += [
             "",
@@ -182,3 +184,38 @@ def _fmt_n(interval: dict[str, Any]) -> str:
     if interval["n"] == 0:
         return "n/a"
     return f"{_fmt(interval)} n={interval['n']}"
+
+
+def render_agreement(agreement: dict[str, Any]) -> list[str]:
+    """Return Markdown lines for the judge's agreement with human labels."""
+    lines = [
+        "",
+        "### Judge agreement with human labels",
+        "",
+        f"{agreement['labels']} human labels, {agreement['labels_not_in_run']} of them for "
+        "decisions not in this run. Percent agreement and Cohen's kappa with bootstrap "
+        "intervals, over judge decisions a person labelled. Judged metrics are only as "
+        "trustworthy as this agreement.",
+        "",
+        "| Metric | Language | Judge decisions | Labelled | Judge true | Human true | "
+        "Agreement | Kappa |",
+        "|---|---|---:|---:|---:|---:|---|---|",
+    ]
+    for metric, by in agreement["metrics"].items():
+        rows = [("all", by["overall"]), *by["per_language"].items()]
+        for lang, stats in rows:
+            judged = by["judged"] if lang == "all" else ""
+            lines.append(
+                f"| {metric} | {lang} | {judged} | {stats['n']} | {stats['judge_true']} | "
+                f"{stats['human_true']} | {_fmt_n(stats['percent_agreement'])} | "
+                f"{_fmt_kappa(stats['kappa'])} |"
+            )
+    return lines
+
+
+def _fmt_kappa(interval: dict[str, Any]) -> str:
+    if interval["n"] == 0:
+        return "n/a"
+    if interval["mean"] != interval["mean"]:  # NaN: every verdict was the same
+        return "undefined (one verdict only)"
+    return _fmt(interval)

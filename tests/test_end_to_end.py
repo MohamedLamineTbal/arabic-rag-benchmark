@@ -342,3 +342,62 @@ def test_run_with_judge_reports_answer_quality(tmp_path: Path) -> None:
     assert "### bm25 per category" in summary
     judged = read_judgments(run_dir / "judgments.jsonl")
     assert {j.metric for j in judged} == {"faithfulness", "correctness"}
+    agreement = metrics["generation"]["judge"]["agreement"]
+    assert agreement["labels"] == 0  # reported even before anyone has labelled
+    assert "### Judge agreement with human labels" in summary
+
+
+def test_judge_labelling_round_trip(tmp_path: Path) -> None:
+    """Sample decisions, label them as a person would, and measure agreement."""
+    config_path = _generation_config(tmp_path, judge=True)
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    passages, _ = ingest_all(cfg)
+    _write_questions(cfg, passages)
+    judge = FakeGenerator(lambda r: {"reason": "fake", "verdict": True}, name="judge")
+    run_dir = evaluate(cfg, config_path, "judged", generator=FakeGenerator(), judge=judge)
+    runner = CliRunner()
+    c = ["--config", str(config_path), "--run", run_dir.name]
+
+    result = runner.invoke(app, ["judge-sample", *c])
+    assert result.exit_code == 0, result.output
+    sheet = cfg.paths.processed_dir / "judge_samples" / f"{run_dir.name}.jsonl"
+    rows = [json.loads(line) for line in sheet.read_text(encoding="utf-8").splitlines()]
+    assert rows and all(r["label"] is None and "verdict" not in r for r in rows)
+    assert runner.invoke(app, ["judge-sample", *c]).exit_code == 1  # never overwritten
+
+    assert cfg.generation is not None and cfg.generation.judge is not None
+    labels_path = cfg.generation.judge.labels_path
+    filled = [{**r, "label": i % 2 == 0} for i, r in enumerate(rows)]  # stands in for a person
+    labels_path.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in filled), encoding="utf-8"
+    )
+    assert (
+        "human labels of judge decisions: valid"
+        in runner.invoke(app, ["validate-questions", "--config", str(config_path)]).output
+    )
+
+    result = runner.invoke(app, ["judge-agreement", *c])
+    assert result.exit_code == 0, result.output
+    assert f"{len(rows)} human labels, 0 of them for decisions not in this run" in result.output
+
+    again = evaluate(cfg, config_path, "judged2", generator=FakeGenerator(), judge=judge)
+    metrics = json.loads((again / "metrics.json").read_text(encoding="utf-8"))
+    faith = metrics["generation"]["judge"]["agreement"]["metrics"]["faithfulness"]
+    assert faith["overall"]["n"] == sum(r["metric"] == "faithfulness" for r in rows)
+
+    labels_path.write_text('{"decision_id": "x", "metric": "faithfulness"}\n', encoding="utf-8")
+    with pytest.raises(QuestionsError, match="is invalid"):
+        evaluate(cfg, config_path, "bad", generator=FakeGenerator(), judge=judge)
+    assert runner.invoke(app, ["judge-agreement", *c]).exit_code == 1
+
+
+def test_judge_commands_need_a_judged_run(tmp_path: Path) -> None:
+    runner = CliRunner()
+    plain = _small_chunk_config(tmp_path, [{"name": "bm25", "retriever": "bm25"}])
+    result = runner.invoke(app, ["judge-sample", "--config", str(plain), "--run", "x"])
+    assert result.exit_code == 2
+    judged = _generation_config(tmp_path, judge=True)
+    result = runner.invoke(app, ["judge-agreement", "--config", str(judged), "--run", "nope"])
+    assert result.exit_code == 1
+    assert "no judgments.jsonl" in result.output
