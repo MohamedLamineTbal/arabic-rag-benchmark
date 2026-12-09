@@ -7,19 +7,28 @@ translates HTTP to a service call; behaviour lives in the service layer.
 
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Form, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from arag.api.schemas import (
+    CollectionCreate,
+    CollectionDetail,
     ConfigInfo,
+    DocumentUploadForm,
     EvaluationJob,
     EvaluationRequest,
     FailureReport,
     Health,
+    IngestRequest,
+    IngestResult,
+    Pages,
+    Passages,
     QueryRows,
+    QuestionCreate,
+    Questions,
     RunDetail,
     RunSummary,
     SearchRequest,
@@ -29,26 +38,36 @@ from arag.api.service import (
     ApiState,
     ConflictError,
     NotFoundError,
+    QuestionProblemsError,
     Runner,
+    add_question,
     build_state,
+    config_question_target,
     describe_configs,
     package_version,
+    read_questions,
 )
+from arag.datasets import Collection
+from arag.documents import Document
+from arag.eval.qrels import Question
 from arag.eval.runner import evaluate
 from arag.retrievers.dense import Encoder
 from arag.retrievers.rerank import Scorer
 
 DESCRIPTION = (
-    "Search, runs and evaluations of the Arabic RAG benchmark. Requests name configs, "
-    "runs and jobs; only configs next to the served one can be used. No route writes "
-    "questions or relevance labels."
+    "Search, runs, evaluations and document collections of the Arabic RAG benchmark. "
+    "Requests name configs, runs, jobs and collections, never file paths; only configs "
+    "next to the served one can be used. Uploads go to collections, never to data/raw. "
+    "Questions are only saved as a person submits them, through the same validator as "
+    "the app; the API never generates questions or labels."
 )
-ERRORS = {NotFoundError: 404, ConflictError: 409, ValueError: 422}
+ERRORS = {NotFoundError: 404, ConflictError: 409, ValueError: 422}  # subclasses included
 
 
 def _error_handler(status: int) -> Callable[[Request, Exception], JSONResponse]:
     def handle(request: Request, exc: Exception) -> JSONResponse:
-        return JSONResponse(status_code=status, content={"detail": str(exc)})
+        detail = exc.problems if isinstance(exc, QuestionProblemsError) else str(exc)
+        return JSONResponse(status_code=status, content={"detail": detail})
 
     return handle
 
@@ -107,6 +126,74 @@ def add_routes(app: FastAPI, state: ApiState) -> None:
         )
 
 
+def add_dataset_routes(app: FastAPI, state: ApiState) -> None:
+    """Register the collection and question routes on `app` (decision 017)."""
+    data = state.datasets
+
+    def collections() -> list[Collection]:
+        return data.list_all()
+
+    def create_collection(body: CollectionCreate) -> Collection:
+        return data.create(body.collection_id, body.title, body.description)
+
+    def collection(collection_id: str, config: str | None = None) -> CollectionDetail:
+        return data.get(collection_id, config)
+
+    def upload(
+        collection_id: str, file: UploadFile, meta: Annotated[DocumentUploadForm, Form()]
+    ) -> Document:
+        return data.upload(collection_id, meta, file.file)
+
+    def ingest(collection_id: str, body: IngestRequest) -> IngestResult:
+        return data.ingest(collection_id, body.config)
+
+    def pages(collection_id: str, doc_id: str, config: str | None = None) -> Pages:
+        return data.pages(collection_id, doc_id, config)
+
+    def passages(
+        collection_id: str,
+        config: str | None = None,
+        doc_id: str | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> Passages:
+        return data.passages(collection_id, config, doc_id, max(offset, 0), limit)
+
+    def collection_questions(collection_id: str, config: str | None = None) -> Questions:
+        return data.questions(collection_id, config)
+
+    def save_collection_question(
+        collection_id: str, body: QuestionCreate, config: str | None = None
+    ) -> Question:
+        return data.add_question(collection_id, config, body)
+
+    def config_questions(name: str) -> Questions:
+        return read_questions(*config_question_target(state.registry, name))
+
+    def save_config_question(name: str, body: QuestionCreate) -> Question:
+        return add_question(*config_question_target(state.registry, name), body)
+
+    c = "/collections/{collection_id}"
+    routes: list[tuple[str, Callable[..., Any], str, int, str]] = [
+        ("/collections", collections, "GET", 200, "Document collections"),
+        ("/collections", create_collection, "POST", 201, "Create an empty collection"),
+        (c, collection, "GET", 200, "A collection: documents, ingestion state, report"),
+        (f"{c}/documents", upload, "POST", 201, "Upload a PDF with its provenance"),
+        (f"{c}/ingest", ingest, "POST", 200, "Ingest a collection with a config's settings"),
+        (f"{c}/documents/{{doc_id}}/pages", pages, "GET", 200, "Pages and quality flags"),
+        (f"{c}/passages", passages, "GET", 200, "Chunks of a collection"),
+        (f"{c}/questions", collection_questions, "GET", 200, "A collection's questions"),
+        (f"{c}/questions", save_collection_question, "POST", 201, "Save a person's question"),
+        ("/configs/{name}/questions", config_questions, "GET", 200, "A config's questions"),
+        ("/configs/{name}/questions", save_config_question, "POST", 201, "Save a question"),
+    ]
+    for path, endpoint, method, status, summary in routes:
+        tag = "questions" if "questions" in path else "collections"
+        app.add_api_route(
+            path, endpoint, methods=[method], tags=[tag], summary=summary, status_code=status
+        )
+
+
 def create_app(
     config_path: Path,
     encoder: Encoder | None = None,
@@ -139,4 +226,5 @@ def create_app(
     for error, status in ERRORS.items():
         app.add_exception_handler(error, _error_handler(status))
     add_routes(app, state)
+    add_dataset_routes(app, state)
     return app
