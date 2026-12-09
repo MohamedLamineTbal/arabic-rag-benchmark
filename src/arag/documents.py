@@ -22,6 +22,8 @@ class Document(BaseModel):
     url: str
     sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     notes: str
+    license: str = ""  # optional in data/documents.csv; required for uploads
+    date: str = Field(default="", pattern=r"^(\d{4}-\d{2}-\d{2})?$")  # publication date
 
     @field_validator("pair_id", mode="before")
     @classmethod
@@ -56,3 +58,18 @@ def load_documents(path: Path) -> list[Document]:
         if repeated:
             raise ValueError(f"repeated {field} in {path}: {repeated}")
     return docs
+
+
+def write_documents(docs: list[Document], path: Path) -> None:
+    """Write documents in the CSV format `load_documents` reads.
+
+    Args:
+        docs: the documents, in the order to write.
+        path: the CSV file, replaced.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(Document.model_fields))
+        writer.writeheader()
+        for doc in docs:
+            writer.writerow({**doc.model_dump(), "pair_id": doc.pair_id or ""})
