@@ -33,6 +33,7 @@ or features.
 - Retrieval: rank_bm25; sentence-transformers in the optional `dense` extra
   (`make install-dense`); exact cosine search in numpy (see docs/decisions/003)
 - Data validation: pydantic v2. CLI: typer. Config: YAML loaded into pydantic models.
+- HTTP API: FastAPI in the optional `api` extra (`src/arag/api/`, decision 010).
 - Tests: pytest. Lint and format: ruff. Types: mypy (strict, on `src/`).
 - `make check` = ruff + mypy + fast tests; CI and pre-commit run the same commands.
 
@@ -41,6 +42,7 @@ or features.
 ```
 make install            # core dependencies
 make install-dense      # + torch and sentence-transformers (several GB)
+make install-api        # + FastAPI and uvicorn; `make serve` starts the API
 uv run arag download -c configs/default.yaml
 uv run arag ingest -c configs/default.yaml
 uv run arag search -c configs/default.yaml --system bm25 "question"

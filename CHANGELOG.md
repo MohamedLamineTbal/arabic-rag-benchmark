@@ -2,6 +2,15 @@
 
 All notable changes. Dates are when a step is merged into `main`.
 
+## Unreleased: HTTP API
+
+- `arag serve` (`make serve`): a FastAPI service over the engine, with interactive
+  docs at `/docs`: health, configs, search, runs (read as written), per-query rows,
+  failure reports and background evaluations, one at a time (#15).
+- FastAPI, uvicorn and httpx2 are an optional `api` extra (`make install-api`); the
+  config's new `api` section sets host, port, CORS origins and default results
+  (decision 010). `/ask` follows with cited answers (#12).
+
 ## Unreleased: failure analysis
 
 - Every run writes `failures.md`: each answerable question a system missed in the top
