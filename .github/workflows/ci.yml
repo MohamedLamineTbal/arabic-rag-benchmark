@@ -109,6 +109,23 @@ jobs:
       - name: Production build
         run: npm run build
 
+  images:
+    name: Docker images build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check the compose file
+        run: docker compose config --quiet
+
+      # Builds the API image (core + api extra) and the web image exactly as
+      # `docker compose up --build` does; nothing is pushed.
+      - name: Build the images
+        run: docker compose build
+
   slow:
     name: Slow tests with the real embedding model
     if: github.event_name == 'workflow_dispatch' && inputs.slow

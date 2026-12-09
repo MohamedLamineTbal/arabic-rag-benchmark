@@ -16,7 +16,7 @@ def _workflow() -> dict[Any, Any]:
 
 def test_workflow_jobs() -> None:
     jobs = _workflow()["jobs"]
-    assert set(jobs) == {"check", "api", "web", "slow"}
+    assert set(jobs) == {"check", "api", "web", "images", "slow"}
     for job in jobs.values():
         assert job["runs-on"] and job["steps"]
 
@@ -32,6 +32,11 @@ def test_web_job_lints_types_tests_and_builds_the_app() -> None:
     steps = " ".join(step.get("run", "") for step in job["steps"])
     for command in ("npm ci", "npm run lint", "npm run typecheck", "npm test", "npm run build"):
         assert command in steps
+
+
+def test_images_job_builds_what_compose_runs() -> None:
+    steps = " ".join(step.get("run", "") for step in _workflow()["jobs"]["images"]["steps"])
+    assert "docker compose config" in steps and "docker compose build" in steps
 
 
 def test_manual_trigger_only_takes_the_slow_input() -> None:
