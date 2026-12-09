@@ -52,6 +52,11 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+api = [
+    { name = "fastapi" },
+    { name = "httpx2" },
+    { name = "uvicorn" },
+]
 app = [
     { name = "gradio" },
 ]
@@ -71,7 +76,9 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.165.2" },
     { name = "gradio", marker = "extra == 'app'", specifier = ">=6.33.0" },
+    { name = "httpx2", marker = "extra == 'api'", specifier = ">=2.18.1" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pymupdf", specifier = ">=2.2" },
@@ -79,8 +86,9 @@ requires-dist = [
     { name = "rank-bm25", specifier = ">=0.2.2" },
     { name = "sentence-transformers", marker = "extra == 'dense'", specifier = ">=6.3.0" },
     { name = "typer", specifier = ">=0.29.3" },
+    { name = "uvicorn", marker = "extra == 'api'", specifier = ">=0.56.0" },
 ]
-provides-extras = ["dense", "app"]
+provides-extras = ["dense", "app", "api"]
 
 [package.metadata.requires-dev]
 dev = [

@@ -23,6 +23,11 @@ dense = [
 app = [
     "gradio>=6.33.0",
 ]
+api = [
+    "fastapi>=0.165.2",
+    "httpx2>=2.18.1",
+    "uvicorn>=0.56.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -49,7 +54,7 @@ files = ["src"]
 python_version = "3.12"
 
 [[tool.mypy.overrides]]
-module = ["gradio", "rank_bm25", "torch", "sentence_transformers", "pdfplumber", "fitz", "pymupdf"]
+module = ["gradio", "fastapi", "fastapi.*", "uvicorn", "rank_bm25", "torch", "sentence_transformers", "pdfplumber", "fitz", "pymupdf"]
 ignore_missing_imports = true
 
 [tool.coverage.run]
