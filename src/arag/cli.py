@@ -180,3 +180,23 @@ def app_command(
         typer.echo(str(exc), err=True)
         raise typer.Exit(code=1) from None
     build_app(service).launch(server_port=port, share=share, footer_links=[])
+
+
+@app.command()
+def serve(
+    config: ConfigOption,
+    port: Annotated[int | None, typer.Option(help="Port; default: the config's api.port.")] = None,
+) -> None:
+    """Start the HTTP API (interactive docs at /docs)."""
+    cfg = _load(config)
+    if cfg.api is None:
+        typer.echo(f"{config} has no `api` section.", err=True)
+        raise typer.Exit(code=2)
+    if importlib.util.find_spec("fastapi") is None or importlib.util.find_spec("uvicorn") is None:
+        typer.echo("The API needs the 'api' extra: run `make install-api`.", err=True)
+        raise typer.Exit(code=1)
+    import uvicorn
+
+    from arag.api.app import create_app
+
+    uvicorn.run(create_app(config), host=cfg.api.host, port=port or cfg.api.port)
