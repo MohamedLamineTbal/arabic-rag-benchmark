@@ -16,6 +16,12 @@ All notable changes. Dates are when a step is merged into `main`.
   ingest them, inspect pages with quality flags and chunks, and write questions by
   ticking the passages that answer them, for a collection or the benchmark (#19).
   It replaces the Gradio question tab. The playground can pick a labelled question.
+- Reports page: overview of runs, systems, query types and answer languages; two
+  systems from one run or two compared per category with interval charts and a
+  table; every failure grouped by cause; Markdown and CSV exports (#20).
+- Runs write `failures.jsonl` next to `failures.md`; `GET /compare` returns the
+  paired bootstrap difference of two systems across runs, and claims none when they
+  scored different questions; `GET /runs/{id}/failures` includes the records.
 - API: `GET /configs/{name}` and `POST /configs` save a config from a base, never
   overwriting and never changing paths, questions or labels; a new chunking needs a
   label overlap chosen by the person (decision 019). Evaluation jobs ingest missing

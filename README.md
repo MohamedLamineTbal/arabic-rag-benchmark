@@ -111,6 +111,7 @@ Every evaluation writes `results/<run_id>/` and never overwrites an earlier run:
 | `per_query.csv` | every question × system, with hits, ranks and extraction flags |
 | `summary.md` | readable tables |
 | `failures.md` | every miss in the top 10, with expected vs retrieved passages and cause hints |
+| `failures.jsonl` | the same failures as one JSON record each, for the Reports page and other tools |
 
 ## Local interface
 
@@ -145,7 +146,8 @@ section.
 | `GET /configs` | the configs next to the served one, their systems, ingested or not |
 | `POST /search` | passages per system, with text, pages, language, flags and scores |
 | `GET /runs`, `/runs/{id}` | finished runs; a run's files exactly as written |
-| `GET /runs/{id}/queries`, `/runs/{id}/failures` | per-query rows, failure report |
+| `GET /runs/{id}/queries`, `/runs/{id}/failures` | per-query rows, failure report (Markdown and records) |
+| `GET /compare` | paired bootstrap difference of two systems from one run or two, overall and per category |
 | `POST /evaluations`, `GET /evaluations[/{job_id}]` | run an evaluation in the background, one at a time; missing passages are ingested first |
 | `GET /configs/{name}`, `POST /configs` | what the Experiment Lab can change; save a new config from a base (decision 019) |
 | `GET/POST /collections`, `GET /collections/{id}` | document collections, their documents and last ingestion report |
@@ -174,7 +176,9 @@ chunking, methods, embedding models and the reranker, saves it as a new config f
 runs it and opens the results. **Datasets** creates collections, uploads PDFs with
 their source, license and date, shows extracted pages with quality flags and the
 chunks, and is where a person writes questions and ticks the passages that answer
-them (it replaces the Gradio question tab; nothing is generated). Arabic is shown right to left; light and dark mode
+them (it replaces the Gradio question tab; nothing is generated). **Reports**
+compares two systems, from one run or two, per category with confidence intervals
+(charts and tables), lists every failure by cause, and exports Markdown or CSV. Arabic is shown right to left; light and dark mode
 follow the system or a toggle. The browser calls `/api/*` and the Next.js server
 forwards to `ARAG_API_URL`.
 
