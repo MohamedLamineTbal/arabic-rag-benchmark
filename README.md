@@ -182,6 +182,21 @@ compares two systems, from one run or two, per category with confidence interval
 follow the system or a toggle. The browser calls `/api/*` and the Next.js server
 forwards to `ARAG_API_URL`.
 
+## Run everything with Docker
+
+```bash
+docker compose up --build       # or: make up
+# http://localhost:3000 (web), http://localhost:8000/docs (API), http://localhost:6333 (Qdrant)
+docker compose exec api arag download -c configs/default.yaml
+docker compose exec api arag ingest -c configs/default.yaml
+```
+
+Three services (decision 018): the API, the web app and Qdrant. The checkout is
+mounted into the API container, so configs, data, results and the git commit in
+`run.json` are the host's, and `data/raw` stays read-only. Ports are bound to
+127.0.0.1 only. `ARAG_EXTRAS="api dense" docker compose up --build` adds the
+embedding models (several GB); `ARAG_CONFIG=<name>` serves another config.
+
 ## Writing the questions
 
 Questions and relevance labels are written by hand. `arag search` and `arag show`
@@ -197,7 +212,8 @@ data/raw/           downloaded PDFs (not committed) and SOURCES.md
 data/qrels/         hand-written questions
 data/collections/   uploaded document collections (not committed)
 src/arag/           ingest/, normalize/, retrievers/, eval/, app/, api/, cli.py
-web/                Next.js web platform (playground) over the API
+web/                Next.js web platform over the API (playground, lab, datasets, reports)
+docker/, compose.yaml  Docker images and the full stack
 tests/              unit tests, fixture PDFs, end-to-end test
 docs/               ingestion report, dataset card, experiment log, decisions/
 ```
@@ -209,6 +225,7 @@ make check      # ruff, strict mypy, fast tests (a few seconds)
 make test-all   # also slow tests that download the embedding model
 make hooks      # install pre-commit hooks
 make web-check  # web app: ESLint, tsc, Vitest
+make up         # the whole platform in Docker
 ```
 
 Design choices are recorded in [docs/decisions](docs/decisions), and every
