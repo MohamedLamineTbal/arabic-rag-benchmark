@@ -171,7 +171,10 @@ Playground** asks one question with several methods side by side: passages with
 scores, rank changes against a reference method, extraction flags, and whether the
 labelled evidence was retrieved. The **Experiment Lab** copies a config, changes
 chunking, methods, embedding models and the reranker, saves it as a new config file,
-runs it and opens the results. Arabic is shown right to left; light and dark mode
+runs it and opens the results. **Datasets** creates collections, uploads PDFs with
+their source, license and date, shows extracted pages with quality flags and the
+chunks, and is where a person writes questions and ticks the passages that answer
+them (it replaces the Gradio question tab; nothing is generated). Arabic is shown right to left; light and dark mode
 follow the system or a toggle. The browser calls `/api/*` and the Next.js server
 forwards to `ARAG_API_URL`.
 
