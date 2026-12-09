@@ -23,6 +23,7 @@ from arag.eval.failures import (
     load_failure_causes,
     render_failures,
     stale_causes,
+    write_failure_records,
 )
 from arag.eval.labels import map_relevance
 from arag.eval.metrics import Relevant, as_groups, first_relevant_rank, query_metrics
@@ -419,6 +420,9 @@ def evaluate(
             cfg.evaluation.failures.excerpt_words,
         ),
         encoding="utf-8",
+    )
+    write_failure_records(
+        run_dir / "failures.jsonl", failures, cfg.evaluation.failures.excerpt_words
     )
     (run_dir / "summary.md").write_text(render_summary(summary), encoding="utf-8")
     return run_dir

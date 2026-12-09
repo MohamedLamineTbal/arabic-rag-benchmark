@@ -236,6 +236,55 @@ def _cause_table(
     return ["", f"## {kind} per {group}", "", *_table([group, *names], rows)]
 
 
+def _passage_record(p: Passage, excerpt_words: int, rank: int | None = None) -> dict[str, object]:
+    record: dict[str, object] = {
+        "passage_id": p.passage_id,
+        "doc_id": p.doc_id,
+        "lang": p.lang,
+        "page_start": p.page_start,
+        "page_end": p.page_end,
+        "flags": list(p.flags),
+        "excerpt": _excerpt(p.text, excerpt_words),
+    }
+    return record if rank is None else {"rank": rank, **record}
+
+
+def failure_records(failures: list[Failure], excerpt_words: int) -> list[dict[str, object]]:
+    """Return every failure as a JSON-ready record, in the order of the Markdown report.
+
+    The same content as failures.md, for tools that group or filter failures; none is
+    dropped.
+    """
+    records: list[dict[str, object]] = []
+    for f in sorted(failures, key=lambda f: (f.system, f.question.qid)):
+        q = f.question
+        records.append(
+            {
+                "system": f.system,
+                "qid": q.qid,
+                "category": q.category,
+                "question": q.question,
+                "confirmed_cause": f.confirmed_cause,
+                "confirmed_note": f.confirmed.note if f.confirmed else "",
+                "suggested_cause": f.suggested,
+                "hints": dict(f.hints),
+                "expected": [_passage_record(p, excerpt_words) for p in f.expected],
+                "retrieved": [
+                    _passage_record(p, excerpt_words, rank)
+                    for rank, p in enumerate(f.retrieved, start=1)
+                ],
+            }
+        )
+    return records
+
+
+def write_failure_records(path: Path, failures: list[Failure], excerpt_words: int) -> None:
+    """Write `failure_records` as JSON lines (UTF-8, Arabic kept readable)."""
+    with path.open("w", encoding="utf-8") as f:
+        for record in failure_records(failures, excerpt_words):
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
 def render_failures(
     failures: list[Failure],
     answerable: dict[str, int],
