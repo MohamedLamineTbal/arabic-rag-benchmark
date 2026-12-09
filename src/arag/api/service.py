@@ -18,8 +18,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import yaml
+
+from arag.api.drafts import apply_draft, describe_detail, render_yaml
 from arag.api.schemas import (
     NAME_PATTERN,
+    ConfigDetail,
+    ConfigDraft,
     ConfigInfo,
     EvaluationJob,
     FailureReport,
@@ -28,6 +33,7 @@ from arag.api.schemas import (
     QueryRows,
     RunDetail,
     RunSummary,
+    SavedConfig,
     SearchResponse,
     SystemInfo,
 )
@@ -105,6 +111,43 @@ class ConfigRegistry:
     def resolve_name(self, name: str | None) -> str:
         """Return the name a request means: the served config's name when None."""
         return self.served_name if name is None else name
+
+    def detail(self, name: str) -> ConfigDetail:
+        """Describe what the Experiment Lab may change in a named config.
+
+        Raises:
+            NotFoundError: unknown config.
+            ValueError: invalid config.
+        """
+        path = self.path(name)
+        return describe_detail(name, path.read_text(encoding="utf-8"), load_config(path))
+
+    def save(self, draft: ConfigDraft) -> SavedConfig:
+        """Write a new config next to the others: a copy of the base with the draft applied.
+
+        The file is validated before it is written and never replaces an existing one.
+
+        Raises:
+            NotFoundError: unknown base config.
+            ConflictError: a config of that name exists.
+            ValueError: the result is not a valid config.
+        """
+        base_name = self.resolve_name(draft.base)
+        base_path = self.path(draft.base)
+        if draft.name in self.names():
+            raise ConflictError(f"config {draft.name!r} exists; configs are never overwritten")
+        base_raw = yaml.safe_load(base_path.read_text(encoding="utf-8"))
+        data = apply_draft(base_raw, load_config(base_path), draft)
+        Config.model_validate(data)  # raises ValueError with every problem
+        target = self.folder / f"{draft.name}.yaml"
+        try:
+            with target.open("x", encoding="utf-8") as f:
+                f.write(render_yaml(data, base_name, draft.description))
+        except FileExistsError:
+            raise ConflictError(f"config {draft.name!r} exists") from None
+        return SavedConfig(
+            name=draft.name, base=base_name, info=describe_config(draft.name, target, False)
+        )
 
 
 def describe_config(name: str, path: Path, served: bool) -> ConfigInfo:

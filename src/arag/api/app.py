@@ -14,6 +14,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from arag.api.schemas import (
+    ConfigDetail,
+    ConfigDraft,
     ConfigInfo,
     EvaluationJob,
     EvaluationRequest,
@@ -22,6 +24,7 @@ from arag.api.schemas import (
     QueryRows,
     RunDetail,
     RunSummary,
+    SavedConfig,
     SearchRequest,
     SearchResponse,
 )
@@ -62,6 +65,12 @@ def add_routes(app: FastAPI, state: ApiState) -> None:
     def configs() -> list[ConfigInfo]:
         return describe_configs(state.registry)
 
+    def config_detail(name: str) -> ConfigDetail:
+        return state.registry.detail(name)
+
+    def save_config(body: ConfigDraft) -> SavedConfig:
+        return state.registry.save(body)
+
     def search(body: SearchRequest) -> SearchResponse:
         return state.search.search(body.query, body.config, body.systems, body.k)
 
@@ -91,6 +100,8 @@ def add_routes(app: FastAPI, state: ApiState) -> None:
     routes: list[tuple[str, Callable[..., Any], str, str, str]] = [
         ("/health", health, "GET", "meta", "Liveness and version"),
         ("/configs", configs, "GET", "configs", "Configs next to the served one"),
+        ("/configs/{name}", config_detail, "GET", "configs", "What the lab may change"),
+        ("/configs", save_config, "POST", "configs", "Save a new config from a base"),
         ("/search", search, "POST", "search", "Passages per system for a question"),
         ("/runs", runs, "GET", "runs", "Finished runs, newest first"),
         ("/runs/{run_id}", run, "GET", "runs", "A run's files as written"),
@@ -101,7 +112,7 @@ def add_routes(app: FastAPI, state: ApiState) -> None:
         ("/evaluations/{job_id}", evaluation, "GET", "evaluations", "One evaluation job"),
     ]
     for path, endpoint, method, tag, summary in routes:
-        status = 202 if endpoint is start_evaluation else 200
+        status = 202 if endpoint is start_evaluation else 201 if endpoint is save_config else 200
         app.add_api_route(
             path, endpoint, methods=[method], tags=[tag], summary=summary, status_code=status
         )
