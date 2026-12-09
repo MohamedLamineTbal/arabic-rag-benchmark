@@ -51,3 +51,6 @@ def test_serve_starts_uvicorn_with_config_address(
     result = runner.invoke(app, ["serve", "--config", str(path), "--port", "8123"])
     assert result.exit_code == 0, result.output
     assert calls == [{"host": "127.0.0.1", "port": 8123}]
+    result = runner.invoke(app, ["serve", "--config", str(path), "--host", "0.0.0.0"])
+    assert result.exit_code == 0, result.output
+    assert calls[1] == {"host": "0.0.0.0", "port": 8000}
