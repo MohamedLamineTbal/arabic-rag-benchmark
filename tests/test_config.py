@@ -119,3 +119,11 @@ def test_label_overlap_must_be_a_share() -> None:
     data["evaluation"]["labels"] = {"chunking": dict(data["chunking"]), "min_overlap": 1.5}
     with pytest.raises(ValidationError, match="min_overlap"):
         Config.model_validate(data)
+
+
+@pytest.mark.parametrize("folder", ["data/raw", "data/raw/uploads"])
+def test_collections_must_be_outside_raw(tmp_path: Path, folder: str) -> None:
+    data = default_config_dict()
+    data["paths"]["collections_dir"] = folder
+    with pytest.raises(ValueError, match="collections_dir"):
+        load_config(write_config(tmp_path, data))

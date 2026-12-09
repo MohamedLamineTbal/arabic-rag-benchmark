@@ -8,6 +8,7 @@ paths:
   documents_csv: data/documents.csv
   qrels_path: data/qrels/questions.jsonl
   failure_causes_path: data/qrels/failure_causes.jsonl  # written by a person
+  collections_dir: data/collections  # uploaded documents, outside data/raw
   results_dir: results
   report_path: docs/ingestion_report.md
 

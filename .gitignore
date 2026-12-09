@@ -21,6 +21,7 @@ data/processed/*
 !data/processed/.gitkeep
 results/*
 !results/.gitkeep
+data/collections/
 
 # Secrets and local files
 .env
