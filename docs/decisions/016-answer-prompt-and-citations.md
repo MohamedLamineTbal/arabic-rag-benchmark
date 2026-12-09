@@ -78,3 +78,30 @@ claim-and-citation format (chosen).
 
 **Consequences.** Faithfulness and correctness are only as trustworthy as the judge's
 agreement with human labels, which is reported with every judged run (#14).
+
+## Judge agreement with human labels (#14)
+
+**Decision.**
+
+- **Labels.** A person labels a sample of judge decisions in
+  `data/qrels/judge_labels.jsonl` (`generation.judge.labels_path`): one line per
+  decision with its `decision_id`, `metric` and a true/false `label`. The file is
+  written by a person only, checked by `validate-questions`, and protected by the guard
+  hook like `questions.jsonl`.
+- **Blind, balanced sample.** `arag judge-sample --run RUN_ID` writes a sheet of
+  `generation.judge.sample_size` decisions to `data/processed/judge_samples/`, seeded,
+  taking turns across metric and question language, skipping decisions already
+  labelled and decisions made by rule. The sheet shows what the judge saw (question,
+  claim and cited passages, or answer and reference) but **not** the judge's verdict.
+  Filled rows can be copied into the labels file as they are; extra fields are ignored.
+- **Agreement.** Percent agreement and Cohen's kappa between judge and human, per
+  metric, overall and per question language (`ar`, `en`), with seeded bootstrap
+  intervals (pairs resampled; resamples where kappa is undefined are skipped). A
+  decision that appears under two systems counts once. Kappa is shown as undefined
+  when every verdict is the same. Every judged run reports it in `metrics.json` and
+  `summary.md`, with `n = 0` before anyone has labelled; `arag judge-agreement --run
+  RUN_ID` recomputes it for an earlier run after new labels, printing it without
+  touching the run folder.
+
+**Consequences.** Labelling is the owner's task. Until labels exist, judged metrics are
+reported with an explicit "0 labelled" agreement row and should not be relied on.

@@ -138,6 +138,15 @@ citation precision and recall against the labelled passages, and, with an LLM ju
 faithfulness (each claim supported by the passages it cites) and correctness against
 an optional reference answer written by a person.
 
+Judged metrics are only trusted as far as the judge agrees with people. Every judged
+run reports percent agreement and Cohen's kappa (per metric and language, with
+intervals) against human labels of a sample of its decisions:
+
+```bash
+uv run arag judge-sample -c configs/generation.yaml --run RUN_ID     # blind sheet to label
+uv run arag judge-agreement -c configs/generation.yaml --run RUN_ID  # after labelling
+```
+
 ## Local interface
 
 ```bash

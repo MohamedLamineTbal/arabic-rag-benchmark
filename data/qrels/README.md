@@ -65,3 +65,20 @@ and automatic hints. Hints only suggest a cause. A person confirms it in
 Causes: `extraction`, `chunking`, `normalization`, `numbers_dates`, `semantics`.
 `validate-questions` checks this file too. The next run reports confirmed causes
 next to the suggestions, and lists confirmed causes for misses it no longer has.
+
+## Labelling judge decisions
+
+Runs with an LLM judge (`configs/generation.yaml`) save every judge decision in
+`results/<run_id>/judgments.jsonl`. To check the judge, label a sample by hand:
+
+1. `uv run arag judge-sample -c configs/generation.yaml --run RUN_ID` writes a sheet to
+   `data/processed/judge_samples/RUN_ID.jsonl`. Each row shows what the judge saw (the
+   question, a claim and the passages it cites, or an answer and your reference
+   answer) and an empty `"label": null`. The judge's verdict is hidden on purpose.
+2. For each row, decide yourself and set `"label": true` or `false` (add a `note` if
+   useful). Faithfulness: true if the passages support every fact in the claim.
+   Correctness: true if the answer gives the facts of the reference answer.
+3. Copy the filled rows into `judge_labels.jsonl` in this folder (extra fields are
+   ignored), then run `uv run arag validate-questions -c configs/generation.yaml`.
+4. `uv run arag judge-agreement -c configs/generation.yaml --run RUN_ID` prints the
+   agreement; every later judged run reports it too.

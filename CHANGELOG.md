@@ -2,6 +2,14 @@
 
 All notable changes. Dates are when a step is merged into `main`.
 
+## Unreleased: judge agreement tooling
+
+- `arag judge-sample`: a seeded, blind sheet of judge decisions for a person to label,
+  balanced across metric and language. Labels go in `data/qrels/judge_labels.jsonl`
+  (written by a person, checked by `validate-questions`, protected by the guard hook).
+- Percent agreement and Cohen's kappa with bootstrap intervals, per metric and
+  language, in every judged run; `arag judge-agreement` for earlier runs (#14).
+
 ## Unreleased: generation metrics
 
 - Answer quality next to retrieval in every run with a `generation` section:
