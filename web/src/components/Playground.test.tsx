@@ -39,7 +39,9 @@ describe("Playground", () => {
 
   it("searches the available methods and shows their passages", async () => {
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
-      new Response(JSON.stringify(url.endsWith("/configs") ? configs : search), { status: 200 }),
+      url.endsWith("/questions")
+        ? new Response(JSON.stringify({ detail: "not ingested" }), { status: 409 })
+        : new Response(JSON.stringify(url.endsWith("/configs") ? configs : search), { status: 200 }),
     );
     vi.stubGlobal("fetch", fetchMock);
     render(<Playground initialRelevant="p1" />);
@@ -51,8 +53,26 @@ describe("Playground", () => {
 
     expect(await screen.findByText("صافي الربح ٥٠٠")).toHaveAttribute("dir", "rtl");
     expect(screen.getByTestId("evidence")).toHaveTextContent("found at rank 1");
-    const body = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+    const post = fetchMock.mock.calls.find((c) => c[1]?.method === "POST");
+    const body = JSON.parse(String(post?.[1]?.body));
     expect(body).toEqual({ query: "ما صافي الربح؟", config: "default", systems: ["bm25"], k: 10 });
+  });
+
+  it("fills the question and its labelled passages from a labelled question", async () => {
+    const questions = {
+      questions: [{ qid: "q001", question: "كم مدة الإجازة؟", category: "simple_ar", relevant: ["p1", "p2"], notes: "" }],
+      problems: [],
+      category_counts: { simple_ar: 1 },
+      next_qid: "q002",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith("/questions") ? questions : configs))),
+    );
+    render(<Playground />);
+    fireEvent.change(await screen.findByLabelText("Labelled question"), { target: { value: "q001" } });
+    expect(screen.getByLabelText("Question")).toHaveValue("كم مدة الإجازة؟");
+    expect(screen.getByLabelText(/Labelled passage ids/)).toHaveValue("p1 p2");
   });
 
   it("shows the backend's error", async () => {
