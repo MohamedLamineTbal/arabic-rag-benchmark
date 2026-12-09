@@ -6,7 +6,33 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      slow:
+      api:
+    name: API routes with the api extra
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10.4.2  # no floating major tag is published
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      # FastAPI is small: this job type-checks the routes against the real library
+      # and runs the route tests that the main job skips.
+      - name: Install dependencies with the api extra
+        run: uv sync --locked --extra api
+
+      - name: Type check (mypy strict, with FastAPI installed)
+        run: uv run mypy
+
+      - name: API and CLI tests
+        run: uv run pytest -m "not slow" tests/api tests/test_cli.py
+
+  slow:
         description: "Also run slow tests with the real embedding model (installs torch, several GB)"
         type: boolean
         default: false
