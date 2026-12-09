@@ -21,6 +21,8 @@ call a backend directly instead.
 | Page | Path | What it does |
 |---|---|---|
 | Retrieval Playground | `/` | one question, several methods side by side: scores, rank changes against a reference method, extraction flags, whether the labelled evidence was retrieved; Arabic shown right to left |
+| Experiment Lab | `/lab` | copy a config, change chunking, methods, embedding models and reranker, save it as a new config (decision 019), run it and follow its stage |
+| Runs | `/runs`, `/runs/{id}` | finished runs; a run's metrics with intervals, summary and config, as written |
 
 The playground also reads `?q=`, `?relevant=` (passage ids) and `?config=` from the URL.
 
