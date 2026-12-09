@@ -1,0 +1,112 @@
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { vi } from "vitest";
+import type { RunDetail, RunMetrics, RunSummary } from "@/lib/api";
+import type { FailureRecord, RunComparison } from "@/lib/reports";
+import { Reports } from "./Reports";
+
+const iv = (mean: number, low: number, high: number, n: number) => ({ mean, low, high, n });
+
+const metrics: RunMetrics = {
+  n_answerable: 3,
+  baseline: "bm25",
+  headline_metric: "recall@5",
+  confidence: 0.95,
+  bootstrap_samples: 1000,
+  category_counts: { simple_ar: 2, en_to_ar: 1, no_answer: 1 },
+  systems: {
+    bm25: {
+      overall: { "recall@5": iv(0.667, 0, 1, 3) },
+      per_category: { simple_ar: { "recall@5": iv(1, 1, 1, 2) }, en_to_ar: { "recall@5": iv(0, 0, 0, 1) } },
+      latency_ms: { mean: 1, p95: 1 },
+    },
+    dense: {
+      overall: { "recall@5": iv(1, 1, 1, 3) },
+      per_category: { simple_ar: { "recall@5": iv(1, 1, 1, 2) }, en_to_ar: { "recall@5": iv(1, 1, 1, 1) } },
+      latency_ms: { mean: 5, p95: 6 },
+    },
+  },
+};
+
+const run: RunDetail = { run_id: "r1", run: { seed: 42 }, metrics, summary_md: "", config_yaml: null, files: [] };
+const runs: RunSummary[] = [
+  { run_id: "r1", started_at: null, command: null, commit: null, dirty: null, n_questions: 4, headline_metric: "recall@5", baseline: "bm25", systems: ["bm25", "dense"] },
+];
+
+const comparison: RunComparison = {
+  a: "r1",
+  system_a: "bm25",
+  b: "r1",
+  system_b: "dense",
+  metric: "recall@5",
+  seed: 42,
+  samples: 1000,
+  confidence: 0.95,
+  paired: true,
+  reason: null,
+  only_a: [],
+  only_b: [],
+  overall: { mean: 0.333, low: 0, high: 1, n: 3, ci_excludes_zero: false },
+  per_category: {
+    simple_ar: { mean: 0, low: 0, high: 0, n: 2, ci_excludes_zero: false },
+    en_to_ar: { mean: 1, low: 1, high: 1, n: 1, ci_excludes_zero: true },
+  },
+};
+
+const failure: FailureRecord = {
+  system: "bm25",
+  qid: "t2",
+  category: "en_to_ar",
+  question: "How many hours per week?",
+  confirmed_cause: "unconfirmed",
+  confirmed_note: "",
+  suggested_cause: "semantics",
+  hints: { semantics: "question is en, answer is ar" },
+  expected: [{ passage_id: "p2", doc_id: "d", lang: "ar", page_start: 3, page_end: 3, flags: [], excerpt: "ثماني ساعات" }],
+  retrieved: [{ rank: 1, passage_id: "p9", doc_id: "d", lang: "en", page_start: 1, page_end: 1, flags: [], excerpt: "Working hours" }],
+};
+
+function backend(compare: RunComparison) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      const json = (body: unknown) => new Response(JSON.stringify(body));
+      if (url.endsWith("/runs")) return json(runs);
+      if (url.includes("/compare")) return json(compare);
+      if (url.endsWith("/failures")) return json({ run_id: "r1", counts: null, failures_md: "", failures: [failure] });
+      if (url.includes("/queries")) return json({ run_id: "r1", columns: [], rows: [{ qid: "t1", relevant: "p1", relevant_langs: "ar" }] });
+      return json(run);
+    }),
+  );
+}
+
+describe("Reports", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("compares per category with intervals and only calls a winner when the interval excludes zero", async () => {
+    backend(comparison);
+    render(<Reports />);
+    const table = await screen.findByRole("table", { name: "Comparison table" });
+    await within(table).findByText("B better");
+    const rows = within(table).getAllByRole("row") as HTMLTableRowElement[];
+    expect(rows.map((r) => r.cells[0]?.textContent)).toEqual(["Group", "overall", "simple_ar", "en_to_ar"]);
+    expect(within(rows[1]!).getByText("no difference shown")).toBeInTheDocument();
+    expect(within(rows[3]!).getByText("B better")).toBeInTheDocument();
+    expect(screen.getByText(/seed 42, 1000 resamples, 95% intervals/)).toBeInTheDocument();
+    expect(screen.getByText("no_answer: 1")).toBeInTheDocument();
+  });
+
+  it("lists every failure by cause with the Arabic evidence right to left", async () => {
+    backend(comparison);
+    render(<Reports />);
+    expect(await screen.findByText("1 failures (no labelled passage in the top k); every one is listed.")).toBeInTheDocument();
+    expect(screen.getByText("ثماني ساعات")).toHaveAttribute("dir", "rtl");
+    fireEvent.change(screen.getByLabelText("Group failures by"), { target: { value: "suggested" } });
+    expect(screen.getByText("semantics", { selector: "strong" })).toBeInTheDocument();
+  });
+
+  it("says why no paired difference is shown", async () => {
+    backend({ ...comparison, paired: false, reason: "the two sides scored different questions", overall: null, per_category: {} });
+    render(<Reports />);
+    expect(await screen.findByRole("status")).toHaveTextContent("different questions");
+  });
+});
