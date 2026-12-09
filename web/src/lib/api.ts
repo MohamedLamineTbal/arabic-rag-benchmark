@@ -130,13 +130,79 @@ export interface FailureReport {
   failures_md: string;
 }
 
+export interface Chunking {
+  strategy: "sentences" | "articles";
+  target_words: number;
+  overlap_words: number;
+  max_sentence_words: number;
+  min_article_words: number;
+}
+
+export type NormalizationOverride = Partial<
+  Record<"alef" | "ta_marbuta" | "alef_maqsura" | "diacritics" | "tatweel" | "digits", boolean | null>
+>;
+
+export interface SystemConfig {
+  name: string;
+  retriever: RetrieverName;
+  normalization?: NormalizationOverride;
+  dense_model?: string | null;
+}
+
+export interface DenseModelInfo {
+  key: string;
+  model: string;
+  revision: string;
+}
+
+export interface RerankInfo {
+  model: string;
+  revision: string;
+  first_stage: "bm25" | "dense" | "hybrid";
+  candidates: number;
+}
+
+export interface ConfigDetail {
+  name: string;
+  yaml: string;
+  chunking: Chunking;
+  labels: { chunking: string; settings: Chunking; min_overlap: number | null };
+  systems: SystemConfig[];
+  baseline: string;
+  dense_models: DenseModelInfo[];
+  rerank: RerankInfo | null;
+  top_k: number;
+  ks: number[];
+  headline_metric: string;
+}
+
+export interface ConfigDraft {
+  name: string;
+  base?: string | null;
+  description?: string;
+  chunking?: Chunking | null;
+  systems?: SystemConfig[] | null;
+  baseline?: string | null;
+  rerank_first_stage?: "bm25" | "dense" | "hybrid" | null;
+  rerank_candidates?: number | null;
+  labels_min_overlap?: number | null;
+}
+
+export interface SavedConfig {
+  name: string;
+  base: string;
+  info: ConfigInfo;
+}
+
 export type JobStatus = "running" | "succeeded" | "failed";
+export type JobStage = "ingesting" | "evaluating" | "finished";
 
 export interface EvaluationJob {
   job_id: string;
   config: string;
   name: string;
   status: JobStatus;
+  stage?: JobStage;
   started_at: string;
   finished_at: string | null;
   run_id: string | null;
@@ -212,6 +278,9 @@ const enc = encodeURIComponent;
 export const api = {
   health: (f?: Fetch) => request<Health>("/health", {}, f),
   configs: (f?: Fetch) => request<ConfigInfo[]>("/configs", {}, f),
+  config: (name: string, f?: Fetch) => request<ConfigDetail>(`/configs/${enc(name)}`, {}, f),
+  saveConfig: (draft: ConfigDraft, f?: Fetch) =>
+    request<SavedConfig>("/configs", { method: "POST", body: JSON.stringify(draft) }, f),
   search: (body: SearchRequest, f?: Fetch) =>
     request<SearchResponse>("/search", { method: "POST", body: JSON.stringify(body) }, f),
   runs: (f?: Fetch) => request<RunSummary[]>("/runs", {}, f),
