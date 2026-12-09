@@ -2,6 +2,17 @@
 
 All notable changes. Dates are when a step is merged into `main`.
 
+## Unreleased: web platform
+
+- `web/`: a Next.js + TypeScript app over the HTTP API, with light and dark mode
+  and Arabic shown right to left in an Arabic font (#17).
+- Retrieval Playground: one question, methods side by side, scores, rank changes
+  against a reference method, extraction flags, and whether the labelled evidence
+  was retrieved (#17).
+- The browser calls `/api/*`, which the Next.js server forwards to `ARAG_API_URL`;
+  `make web-install`, `make web` and `make web-check`; a CI job lints, type-checks,
+  tests and builds the app.
+
 ## Unreleased: HTTP API
 
 - `arag serve` (`make serve`): a FastAPI service over the engine, with interactive

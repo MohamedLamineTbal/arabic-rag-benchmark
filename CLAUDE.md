@@ -50,6 +50,7 @@ uv run arag show -c configs/default.yaml PASSAGE_ID
 uv run arag validate-questions -c configs/default.yaml
 uv run arag evaluate -c configs/default.yaml --name default
 make check
+make web-check          # web app: ESLint, tsc, Vitest (npm, in web/)
 ```
 
 ## Repository layout
@@ -65,6 +66,7 @@ src/arag/
   retrievers/      # bm25, dense, hybrid (one shared interface)
   eval/            # questions validator, metrics, bootstrap, runner, summary
   cli.py           # single entry point: `uv run arag ...`
+web/               # Next.js + TypeScript app over the HTTP API (npm, not uv)
 configs/           # one YAML file per experiment
 results/<run_id>/  # run.json, config.yaml, metrics.json, per_query.csv, summary.md
 docs/              # ingestion_report.md, dataset_card.md, experiments.md, decisions/
