@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from arag.app.logic import (
     SearchService,
@@ -12,9 +13,12 @@ from arag.app.logic import (
     save_question,
     suggest_qid,
 )
-from arag.config import Config
+from arag.config import Config, load_config
+from arag.generate.llm import GenerationError
 from arag.ingest.pipeline import passages_path
 from arag.passages import write_passages
+from tests.conftest import PROJECT_ROOT, default_config_dict, write_config
+from tests.generate.helpers import FakeGenerator
 from tests.retrievers.helpers import FakeEncoder, FakeScorer, corpus
 
 IDS = {"p1", "p2", "p3", "p4"}
@@ -158,3 +162,39 @@ def test_runnable_systems_without_model_libraries(
     assert runnable_systems(tmp_config) == ["bm25"]
     assert runnable_systems(tmp_config, has_encoder=True) == ["bm25", "dense", "hybrid"]
     assert runnable_systems(tmp_config, True, True) == ["bm25", "dense", "hybrid", "hybrid_rerank"]
+
+
+def _generation_config(tmp_path: Path) -> Config:
+    data = default_config_dict()
+    data["generation"] = yaml.safe_load(
+        (PROJECT_ROOT / "configs" / "generation.yaml").read_text(encoding="utf-8")
+    )["generation"]
+    data["generation"]["prompt_file"] = str(PROJECT_ROOT / "prompts" / "answer_v1.yaml")
+    cfg = load_config(write_config(tmp_path, data))
+    write_passages(corpus(), passages_path(cfg))
+    return cfg
+
+
+def test_answer_needs_a_generation_section(service: SearchService) -> None:
+    assert service.prompt is None
+    assert service.answer("annual leave days", "bm25") == (None, [])
+
+
+def test_answer_cites_the_searched_passages(tmp_path: Path) -> None:
+    fake = FakeGenerator()
+    service = SearchService(_generation_config(tmp_path), FakeEncoder(), FakeScorer(), fake)
+    answer, rows = service.answer("annual leave days", "bm25")
+    assert answer is not None
+    assert answer.cited() == ["p3"]
+    assert answer.context == [r.passage.passage_id for r in rows]
+    assert service.answer("   ", "bm25") == (None, [])
+    assert len(fake.requests) == 1
+
+
+def test_answer_without_key_uses_only_the_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    service = SearchService(_generation_config(tmp_path), FakeEncoder(), FakeScorer())
+    with pytest.raises(GenerationError):
+        service.answer("annual leave days", "bm25")

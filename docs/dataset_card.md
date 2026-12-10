@@ -28,6 +28,10 @@ Planned: about 150 questions across nine fixed categories (`simple_ar`, `ar_to_e
 `en_to_ar`, `mixed_lang`, `spelling_variant`, `paraphrase`, `numbers_dates`,
 `multi_passage`, `no_answer`).
 
+Each question may carry a short reference answer (`answer`), also written by hand, used
+to judge answer correctness (decision 016). `no_answer` questions have none: the
+expected behaviour is to abstain.
+
 ## Known issues and biases
 
 - 6 of 7 Arabic PDFs have the lam-alef ligature extracted in the wrong order on
@@ -35,6 +39,10 @@ Planned: about 150 questions across nine fixed categories (`simple_ar`, `ar_to_e
 - The Arabic and English labor regulations may be different editions (2025 vs 2023
   uploads); check article alignment before writing cross-lingual pairs.
 - One annotator; no agreement measure yet.
+- LLM-judged answer metrics (faithfulness, correctness) depend on the judge. A person
+  labels a sample of judge decisions (`data/qrels/judge_labels.jsonl`, sampled blind by
+  `arag judge-sample`); agreement (percent and Cohen's kappa, per language) is reported
+  with every judged run. **Agreement numbers: not measured yet** (no labels written).
 - Public documents only; real internal enterprise documents (emails, tickets,
   spreadsheets) are not represented.
 

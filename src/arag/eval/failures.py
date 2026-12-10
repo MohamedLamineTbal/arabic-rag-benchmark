@@ -26,8 +26,18 @@ Cause = Literal["extraction", "chunking", "normalization", "numbers_dates", "sem
 # Hint order: the first cause with a hint is the suggestion.
 CAUSES: tuple[str, ...] = get_args(Cause)
 NO_HINT = "no_hint"
+# The reference for the normalization hint: the six character-level rules. Lam-alef
+# repair and prefix stripping are experiments (docs/decisions/013), not part of it,
+# so hints stay comparable with runs made before they existed.
 ALL_RULES = NormalizationConfig(
-    alef=True, ta_marbuta=True, alef_maqsura=True, diacritics=True, tatweel=True, digits=True
+    alef=True,
+    ta_marbuta=True,
+    alef_maqsura=True,
+    diacritics=True,
+    tatweel=True,
+    digits=True,
+    lam_alef=False,
+    prefixes=False,
 )
 NUMBER = re.compile(r"\d+")
 
@@ -134,7 +144,8 @@ def cause_hints(
     with_system = word_coverage(question.question, best.text, norm)
     with_all = word_coverage(question.question, best.text, ALL_RULES)
     if with_all > with_system:
-        off = [name for name, on in norm.model_dump().items() if not on]
+        reference = ALL_RULES.model_dump()
+        off = [name for name, on in norm.model_dump().items() if reference[name] and not on]
         hints["normalization"] = (
             f"shared words rise from {with_system:.0%} to {with_all:.0%} with all rules on "
             f"(off here: {', '.join(off)})"
