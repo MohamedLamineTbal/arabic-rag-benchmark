@@ -104,6 +104,7 @@ class BM25Config(StrictModel):
 
 class DenseConfig(StrictModel):
     model: str = Field(min_length=1)
+    revision: str = Field(pattern=r"^[0-9a-f]{40}$")  # model hub commit, for reproducibility
     query_prefix: str
     passage_prefix: str
     batch_size: int = Field(gt=0)

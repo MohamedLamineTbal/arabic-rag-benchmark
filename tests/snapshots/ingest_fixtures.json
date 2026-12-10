@@ -1,0 +1,201 @@
+[
+  {
+    "doc_id": "fix_ar",
+    "flags": [],
+    "lang": "ar",
+    "page_end": 1,
+    "page_start": 1,
+    "passage_id": "fix_ar-0000",
+    "text": ".يحق للعامل الحصول على إجازة سنوية مدتها واحد وعشرون يوما مدفوعة الأجر"
+  },
+  {
+    "doc_id": "fix_ar",
+    "flags": [],
+    "lang": "ar",
+    "page_end": 1,
+    "page_start": 1,
+    "passage_id": "fix_ar-0001",
+    "text": ".تزاد الإجازة إلى ثلاثين يوما إذا أمضى العامل خمس سنوات في الخدمة"
+  },
+  {
+    "doc_id": "fix_ar",
+    "flags": [],
+    "lang": "ar",
+    "page_end": 2,
+    "page_start": 2,
+    "passage_id": "fix_ar-0002",
+    "text": ".يجب على صاحب العمل دفع أجر العامل في موعده المحدد"
+  },
+  {
+    "doc_id": "fix_ar",
+    "flags": [],
+    "lang": "ar",
+    "page_end": 2,
+    "page_start": 2,
+    "passage_id": "fix_ar-0003",
+    "text": ".تكون مدة فترة التجربة تسعين يوما ويجوز تمديدها باتفاق مكتوب"
+  },
+  {
+    "doc_id": "fix_ar",
+    "flags": [],
+    "lang": "ar",
+    "page_end": 3,
+    "page_start": 3,
+    "passage_id": "fix_ar-0004",
+    "text": ".تحمي الشركة البيانات الشخصية للعملاء ولا تشاركها مع أي جهة"
+  },
+  {
+    "doc_id": "fix_ar",
+    "flags": [],
+    "lang": "ar",
+    "page_end": 3,
+    "page_start": 3,
+    "passage_id": "fix_ar-0005",
+    "text": ".يحق للعميل طلب نسخة من بياناته الشخصية في أي وقت"
+  },
+  {
+    "doc_id": "fix_ar",
+    "flags": [],
+    "lang": "ar",
+    "page_end": 4,
+    "page_start": 4,
+    "passage_id": "fix_ar-0006",
+    "text": ".يعمل الموظف ثماني ساعات في اليوم وثماني وأربعين ساعة في الأسبوع"
+  },
+  {
+    "doc_id": "fix_ar",
+    "flags": [],
+    "lang": "ar",
+    "page_end": 4,
+    "page_start": 4,
+    "passage_id": "fix_ar-0007",
+    "text": ".تخفض ساعات العمل في شهر رمضان إلى ست ساعات في اليوم"
+  },
+  {
+    "doc_id": "fix_en",
+    "flags": [],
+    "lang": "en",
+    "page_end": 1,
+    "page_start": 1,
+    "passage_id": "fix_en-0000",
+    "text": "Employees are entitled to annual leave of twenty one days with full pay."
+  },
+  {
+    "doc_id": "fix_en",
+    "flags": [],
+    "lang": "en",
+    "page_end": 1,
+    "page_start": 1,
+    "passage_id": "fix_en-0001",
+    "text": "The probation period lasts ninety days and may be extended by written evaluation agreement."
+  },
+  {
+    "doc_id": "fix_en",
+    "flags": [],
+    "lang": "en",
+    "page_end": 2,
+    "page_start": 2,
+    "passage_id": "fix_en-0002",
+    "text": "The company protects customer personal data and never sells it."
+  },
+  {
+    "doc_id": "fix_en",
+    "flags": [],
+    "lang": "en",
+    "page_end": 2,
+    "page_start": 2,
+    "passage_id": "fix_en-0003",
+    "text": "Customers may request a copy of their personal data at any time."
+  },
+  {
+    "doc_id": "fix_en",
+    "flags": [],
+    "lang": "en",
+    "page_end": 3,
+    "page_start": 3,
+    "passage_id": "fix_en-0004",
+    "text": "Net profit for the year rose by sixteen percent compared with last year."
+  },
+  {
+    "doc_id": "fix_en",
+    "flags": [],
+    "lang": "en",
+    "page_end": 3,
+    "page_start": 3,
+    "passage_id": "fix_en-0005",
+    "text": "The board recommends a cash dividend for shareholders."
+  },
+  {
+    "doc_id": "fix_en",
+    "flags": [],
+    "lang": "en",
+    "page_end": 4,
+    "page_start": 4,
+    "passage_id": "fix_en-0006",
+    "text": "Working hours are eight hours per day and forty eight hours per week."
+  },
+  {
+    "doc_id": "fix_en",
+    "flags": [],
+    "lang": "en",
+    "page_end": 4,
+    "page_start": 4,
+    "passage_id": "fix_en-0007",
+    "text": "During Ramadan working hours are reduced to six hours per day."
+  },
+  {
+    "doc_id": "fix_rev",
+    "flags": [
+      "reversed"
+    ],
+    "lang": "ar",
+    "page_end": 1,
+    "page_start": 1,
+    "passage_id": "fix_rev-0000",
+    "text": "لاثملا ةكرش- فظوملا ليلد"
+  },
+  {
+    "doc_id": "fix_rev",
+    "flags": [
+      "reversed"
+    ],
+    "lang": "ar",
+    "page_end": 1,
+    "page_start": 1,
+    "passage_id": "fix_rev-0001",
+    "text": ".رجألا ةعوفدم اموي نورشعو دحاو اهتدم ةيونس ةزاجإ ىلع لوصحلا لماعلل قحي"
+  },
+  {
+    "doc_id": "fix_rev",
+    "flags": [
+      "reversed"
+    ],
+    "lang": "ar",
+    "page_end": 1,
+    "page_start": 1,
+    "passage_id": "fix_rev-0002",
+    "text": ".ةمدخلا يف تاونس سمخ لماعلا ىضمأ اذإ اموي نيثالث ىلإ ةزاجإلا دازت"
+  },
+  {
+    "doc_id": "fix_rev",
+    "flags": [
+      "reversed"
+    ],
+    "lang": "ar",
+    "page_end": 2,
+    "page_start": 2,
+    "passage_id": "fix_rev-0003",
+    "text": "لاثملا ةكرش- فظوملا ليلد .ددحملا هدعوم يف لماعلا رجأ عفد لمعلا بحاص ىلع بجي"
+  },
+  {
+    "doc_id": "fix_rev",
+    "flags": [
+      "reversed"
+    ],
+    "lang": "ar",
+    "page_end": 2,
+    "page_start": 2,
+    "passage_id": "fix_rev-0004",
+    "text": ".بوتكم قافتاب اهديدمت زوجيو اموي نيعست ةبرجتلا ةرتف ةدم نوكت"
+  }
+]

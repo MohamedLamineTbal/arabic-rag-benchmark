@@ -1,0 +1,50 @@
+{
+  "How long is the probation period?": [
+    "fix_en-0001",
+    "fix_en-0005",
+    "fix_en-0002",
+    "fix_en-0004"
+  ],
+  "annual leave": [
+    "fix_en-0000"
+  ],
+  "net profit": [
+    "fix_en-0004"
+  ],
+  "personal data copy": [
+    "fix_en-0003",
+    "fix_en-0002"
+  ],
+  "probation period extension": [
+    "fix_en-0001"
+  ],
+  "working hours per week": [
+    "fix_en-0006",
+    "fix_en-0007"
+  ],
+  "حماية البيانات الشخصية": [
+    "fix_ar-0004",
+    "fix_ar-0005"
+  ],
+  "ساعات العمل في رمضان": [
+    "fix_ar-0007",
+    "fix_ar-0006",
+    "fix_ar-0002",
+    "fix_ar-0005",
+    "fix_ar-0001"
+  ],
+  "فترة التجربة": [
+    "fix_ar-0003"
+  ],
+  "كم مدة الإجازة السنوية؟": [
+    "fix_ar-0003",
+    "fix_ar-0001"
+  ],
+  "ما هي أرباح الشركة؟": [
+    "fix_ar-0004"
+  ],
+  "مدة الاجازة السنويه": [
+    "fix_ar-0003",
+    "fix_ar-0001"
+  ]
+}

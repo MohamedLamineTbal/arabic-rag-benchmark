@@ -9,7 +9,7 @@ from arag.config import Config
 from arag.documents import Document, load_documents
 from arag.ingest.chunk import chunk_sentences, split_sentences
 from arag.ingest.clean import clean_pages
-from arag.ingest.extract import extract_pages
+from arag.ingest.extract import extract_pages, file_sha256
 from arag.ingest.lang import detect_lang
 from arag.ingest.quality import PageQuality, assess_page
 from arag.passages import Passage, write_passages
@@ -115,11 +115,15 @@ def ingest_all(cfg: Config) -> tuple[list[Passage], list[DocumentReport]]:
 
     Raises:
         FileNotFoundError: when a listed PDF has not been downloaded.
+        ValueError: when a PDF differs from the SHA-256 pinned in the documents CSV.
     """
     docs = load_documents(cfg.paths.documents_csv)
     missing = [d.file for d in docs if not (cfg.paths.raw_dir / d.file).is_file()]
     if missing:
         raise FileNotFoundError(f"run `arag download` first; missing PDFs: {missing}")
+    changed = [d.file for d in docs if file_sha256(cfg.paths.raw_dir / d.file) != d.sha256]
+    if changed:
+        raise ValueError(f"PDFs differ from the sha256 pinned in the documents CSV: {changed}")
     passages: list[Passage] = []
     reports = []
     for doc in docs:

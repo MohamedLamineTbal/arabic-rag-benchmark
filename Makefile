@@ -24,7 +24,7 @@ typecheck:
 	uv run mypy
 
 test:
-	uv run pytest -m "not slow"
+	uv run pytest -m "not slow" --cov
 
 test-all:
 	uv run pytest

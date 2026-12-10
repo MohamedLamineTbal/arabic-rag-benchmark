@@ -11,3 +11,6 @@ BGE-M3, Arabic-only models.
 
 **Consequences.** Fast enough on CPU for the whole corpus in about a minute. Larger
 models are a config change and a separate experiment.
+
+The model is pinned to a hub commit (`retrieval.dense.revision`), which is also part
+of the embedding cache key, so a model update on the hub cannot change results silently.

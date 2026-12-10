@@ -143,8 +143,8 @@ def test_titles_come_from_documents_csv(tmp_config: Config) -> None:
     csv_path = tmp_config.paths.documents_csv
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     csv_path.write_text(
-        "doc_id,file,type,lang,pair_id,publisher,title,url,notes\n"
-        "d,d.pdf,law,ar,,Pub,Labor Law,https://example.org/d.pdf,\n",
+        "doc_id,file,type,lang,pair_id,publisher,title,url,sha256,notes\n"
+        f"d,d.pdf,law,ar,,Pub,Labor Law,https://example.org/d.pdf,{'0' * 64},\n",
         encoding="utf-8",
     )
     assert SearchService(tmp_config).titles == {"d": "Labor Law"}

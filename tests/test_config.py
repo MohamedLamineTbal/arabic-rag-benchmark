@@ -82,3 +82,10 @@ def test_app_section_is_optional(tmp_path: Path) -> None:
     data = default_config_dict()
     del data["app"]
     assert load_config(write_config(tmp_path, data)).app is None
+
+
+def test_dense_model_revision_must_be_a_commit(tmp_path: Path) -> None:
+    data = default_config_dict()
+    data["retrieval"]["dense"]["revision"] = "main"
+    with pytest.raises(ValidationError):
+        load_config(write_config(tmp_path, data))
