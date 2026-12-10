@@ -72,6 +72,9 @@ flowchart LR
   embeddings cached on disk), hybrid with reciprocal rank fusion, and a multilingual
   cross-encoder that reranks the top 50 hybrid results. Models are pinned to exact
   versions.
+- **Vector store:** exact cosine search in numpy by default; Qdrant (in memory, on disk
+  or a server) as an optional backend with the same rankings
+  ([decision 011](docs/decisions/011-qdrant-vector-store.md)).
 - **Evaluation:** recall, hit, MRR and nDCG at 1/5/10, overall and per question
   category, with seeded bootstrap 95% intervals. Systems are compared with a paired
   bootstrap and only called better when the whole interval of the difference is
@@ -100,6 +103,14 @@ ingest `configs/default.yaml` first.
 
 The first dense run embeds all passages (about 75 s on a 4-core CPU); later runs reuse
 the cached embeddings. Without `make install-dense`, BM25 works on its own.
+
+Dense search runs in numpy unless a config sets `retrieval.vector_store.backend: qdrant`.
+Qdrant is an optional extra; search in it is always exact, so rankings do not change:
+
+```bash
+make install-qdrant    # the dense extra plus qdrant-client
+uv run arag evaluate -c configs/vector_store_qdrant.yaml --name qdrant  # same numbers as default
+```
 
 Every evaluation writes `results/<run_id>/` and never overwrites an earlier run:
 

@@ -34,7 +34,8 @@ Playground, Reports) with a RAG engine that generates cited answers: see
 - Python 3.12, managed with **uv** (`uv add`, `uv run`). Never use pip directly.
 - PDF extraction: PyMuPDF (pdfplumber or OCR only if needed later)
 - Retrieval: rank_bm25; sentence-transformers in the optional `dense` extra
-  (`make install-dense`); exact cosine search in numpy (see docs/decisions/003)
+  (`make install-dense`); exact cosine search in numpy (see docs/decisions/003), or
+  exact search in Qdrant from the optional `qdrant` extra (docs/decisions/011)
 - Data validation: pydantic v2. CLI: typer. Config: YAML loaded into pydantic models.
 - Tests: pytest. Lint and format: ruff. Types: mypy (strict, on `src/`).
 - `make check` = ruff + mypy + fast tests; CI and pre-commit run the same commands.
@@ -48,6 +49,7 @@ Playground, Reports) with a RAG engine that generates cited answers: see
 ```
 make install            # core dependencies
 make install-dense      # + torch and sentence-transformers (several GB)
+make install-qdrant     # dense extra + qdrant-client (optional vector store backend)
 uv run arag download -c configs/default.yaml
 uv run arag ingest -c configs/default.yaml
 uv run arag search -c configs/default.yaml --system bm25 "question"

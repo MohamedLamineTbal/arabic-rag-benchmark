@@ -1,0 +1,111 @@
+# Vector store check (#21): the default experiment with dense search in Qdrant (local
+# mode on disk) instead of numpy. Rankings must equal a default.yaml run (decision 011).
+seed: 42
+
+paths:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  cache_dir: data/processed/cache
+  documents_csv: data/documents.csv
+  qrels_path: data/qrels/questions.jsonl
+  failure_causes_path: data/qrels/failure_causes.jsonl  # written by a person
+  results_dir: results
+  report_path: docs/ingestion_report.md
+
+download:
+  timeout_s: 120
+  max_size_mb: 100
+  user_agent: "arag-benchmark/0.1 (research download)"
+
+extraction:
+  extractor: pymupdf
+  nfkc: true               # fold Arabic presentation forms (ﻻ ﺍ ...) back to base letters
+
+quality:
+  empty_max_chars: 50      # fewer non-space characters than this = empty page
+  reversed_min_matches: 10 # common-word hits needed before judging direction
+  reversed_max_share: 0.5  # reversed hits / all hits above this = reversed page
+  broken_max_share: 0.15   # presentation forms + private-use chars + replacement chars above this = broken
+  report_examples: 3
+
+cleaning:
+  remove_headers_footers: true
+  header_footer_min_page_share: 0.5  # a line on more than half the pages is a header/footer
+  header_footer_min_pages: 4         # documents shorter than this keep every line
+  header_footer_edge_lines: 3        # only the first/last 3 lines of a page can be headers/footers
+  rejoin_hyphenated: true
+
+chunking:
+  strategy: sentences     # or articles: never cross a legal article
+  target_words: 300
+  overlap_words: 50
+  max_sentence_words: 400  # longer sentences are cut; the only cut inside a sentence
+
+language:
+  mixed_min_share: 0.10    # minority-script share of words at or above this = mixed
+  min_words: 20            # fewer words than this = take the document's language
+
+normalization:
+  alef: true
+  ta_marbuta: true
+  alef_maqsura: true
+  diacritics: true
+  tatweel: true
+  digits: true
+
+retrieval:
+  top_k: 100
+  bm25:
+    k1: 1.5
+    b: 0.75
+  dense:
+    model: intfloat/multilingual-e5-small
+    revision: 614241f622f53c4eeff9890bdc4f31cfecc418b3  # pinned model version
+    query_prefix: "query: "
+    passage_prefix: "passage: "
+    batch_size: 32
+    device: cpu
+  vector_store:
+    backend: qdrant        # exact search in a Qdrant collection (decision 011); needs make install-qdrant
+    qdrant:                # used only when backend is qdrant; search is always exact
+      url: null            # e.g. http://localhost:6333 for a server; null = embedded local mode
+      path: data/processed/qdrant  # local mode on disk; null = in memory
+      collection_prefix: arag
+      upload_batch_size: 256
+      timeout_s: 60
+  hybrid:
+    rrf_k: 60
+    members: [bm25, dense]
+  rerank:
+    model: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1  # multilingual, trained with Arabic
+    revision: 1427fd652930e4ba29e8149678df786c240d8825  # pinned model version
+    first_stage: hybrid
+    candidates: 50         # first-stage hits rescored per query
+    max_length: 512        # query + passage tokens the model reads
+    batch_size: 16
+    device: cpu
+
+evaluation:
+  systems:
+    - name: bm25
+      retriever: bm25
+    - name: dense
+      retriever: dense
+    - name: hybrid
+      retriever: hybrid
+    - name: hybrid_rerank
+      retriever: rerank
+  baseline: bm25
+  ks: [1, 5, 10]
+  bootstrap_samples: 1000
+  confidence: 0.95
+  headline_metric: recall@5   # the metric shown per category and in comparisons first
+  failures:                   # the failure report (failures.md in each run)
+    k: 10                     # a miss: no labelled passage in the top 10
+    low_coverage: 0.3         # hint "semantics" when under 30% of question words are shared
+    excerpt_words: 60         # passage words shown per passage in the report
+
+app:
+  search_system: hybrid    # the method end users search with in `arag app`
+  results: 5               # passages shown per search
+  preview_chars: 600       # longer passages are cut to this many characters
