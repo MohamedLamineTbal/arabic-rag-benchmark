@@ -5,9 +5,9 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from arag.config import Config
+from arag.config import ChunkingConfig, Config
 from arag.documents import Document, load_documents
-from arag.ingest.chunk import chunk_sentences, split_sentences
+from arag.ingest.chunk import chunk_articles, chunk_sentences, split_sentences
 from arag.ingest.clean import clean_pages
 from arag.ingest.extract import extract_pages, file_sha256
 from arag.ingest.lang import detect_lang
@@ -16,8 +16,6 @@ from arag.passages import Passage, write_passages
 from arag.text import count_words
 
 logger = logging.getLogger(__name__)
-
-PASSAGES_FILE = "passages.jsonl"
 
 
 @dataclass
@@ -33,9 +31,15 @@ class DocumentReport:
     examples: dict[str, list[tuple[int, str]]] = field(default_factory=dict)
 
 
-def passages_path(cfg: Config) -> Path:
-    """Return where ingestion writes passages."""
-    return cfg.paths.processed_dir / PASSAGES_FILE
+def passages_path(cfg: Config, chunking: ChunkingConfig | None = None) -> Path:
+    """Return where ingestion writes passages; each chunking has its own file.
+
+    Args:
+        cfg: the experiment config.
+        chunking: another chunking than the config's own (e.g. the labels' chunking).
+    """
+    chosen = chunking or cfg.chunking
+    return cfg.paths.processed_dir / f"passages_{chosen.tag()}.jsonl"
 
 
 def ingest_document(doc: Document, cfg: Config) -> tuple[list[Passage], DocumentReport]:
@@ -63,7 +67,11 @@ def ingest_document(doc: Document, cfg: Config) -> tuple[list[Passage], Document
         for number, text in enumerate(cleaned, start=1)
         for s in split_sentences(text, number, cfg.chunking.max_sentence_words)
     ]
-    chunks = chunk_sentences(sentences, cfg.chunking.target_words, cfg.chunking.overlap_words)
+    ch = cfg.chunking
+    if ch.strategy == "articles":
+        chunks = chunk_articles(sentences, ch.target_words, ch.overlap_words, ch.min_article_words)
+    else:
+        chunks = chunk_sentences(sentences, ch.target_words, ch.overlap_words)
 
     passages = []
     for i, chunk in enumerate(chunks):

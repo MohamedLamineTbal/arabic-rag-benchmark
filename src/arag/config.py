@@ -10,7 +10,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Share = Field(ge=0.0, le=1.0)
-RetrieverName = Literal["bm25", "dense", "hybrid"]
+RetrieverName = Literal["bm25", "dense", "hybrid", "rerank"]
 
 
 class StrictModel(BaseModel):
@@ -25,6 +25,7 @@ class PathsConfig(StrictModel):
     cache_dir: Path
     documents_csv: Path
     qrels_path: Path
+    failure_causes_path: Path  # human-confirmed failure causes (JSON lines)
     results_dir: Path
     report_path: Path
 
@@ -57,15 +58,31 @@ class CleaningConfig(StrictModel):
 
 
 class ChunkingConfig(StrictModel):
+    strategy: Literal["sentences", "articles"]  # articles: never cross a legal article
     target_words: int = Field(gt=0)
     overlap_words: int = Field(ge=0)
     max_sentence_words: int = Field(gt=0)
+    min_article_words: int = Field(default=0, ge=0)  # articles: shorter ones join the next
 
     @model_validator(mode="after")
     def _overlap_smaller_than_target(self) -> Self:
         if self.overlap_words >= self.target_words:
             raise ValueError("overlap_words must be smaller than target_words")
         return self
+
+    def tag(self) -> str:
+        """Return a short name for these settings, used in the passages file name."""
+        tag = f"{self.strategy}-{self.target_words}-{self.overlap_words}-{self.max_sentence_words}"
+        if self.strategy == "articles":
+            tag += f"-min{self.min_article_words}"
+        return tag
+
+
+class LabelsConfig(StrictModel):
+    """How labels written on one chunking are scored on another."""
+
+    chunking: ChunkingConfig  # the chunking the question labels refer to
+    min_overlap: float = Field(gt=0.0, le=1.0)  # shared words / words of the shorter text
 
 
 class LanguageConfig(StrictModel):
@@ -116,11 +133,25 @@ class HybridConfig(StrictModel):
     members: list[Literal["bm25", "dense"]] = Field(min_length=2)
 
 
+class RerankConfig(StrictModel):
+    """A cross-encoder that reorders the top candidates of a first-stage retriever."""
+
+    model: str = Field(min_length=1)
+    revision: str = Field(pattern=r"^[0-9a-f]{40}$")  # model hub commit, for reproducibility
+    first_stage: Literal["bm25", "dense", "hybrid"]
+    candidates: int = Field(gt=0)  # how many first-stage hits are rescored
+    max_length: int = Field(gt=0)  # tokens of query + passage the model reads
+    batch_size: int = Field(gt=0)
+    device: str = Field(min_length=1)
+
+
 class RetrievalConfig(StrictModel):
     top_k: int = Field(gt=0)
     bm25: BM25Config
     dense: DenseConfig
     hybrid: HybridConfig
+    rerank: RerankConfig | None = None
+    dense_variants: dict[str, DenseConfig] = Field(default_factory=dict)  # other models
 
 
 class SystemConfig(StrictModel):
@@ -129,6 +160,15 @@ class SystemConfig(StrictModel):
     name: str = Field(pattern=r"^[a-z0-9_]+$")
     retriever: RetrieverName
     normalization: NormalizationOverride = NormalizationOverride()
+    dense_model: str | None = None  # a key of retrieval.dense_variants; None = retrieval.dense
+
+
+class FailuresConfig(StrictModel):
+    """How misses are found and shown in the failure report."""
+
+    k: int = Field(gt=0)  # a miss: no labelled passage in the top k
+    low_coverage: float = Field(gt=0.0, le=1.0)  # shared-word share that hints at wording
+    excerpt_words: int = Field(gt=0)  # passage words shown per passage
 
 
 class EvaluationConfig(StrictModel):
@@ -138,6 +178,8 @@ class EvaluationConfig(StrictModel):
     bootstrap_samples: int = Field(gt=0)
     confidence: float = Field(gt=0.0, lt=1.0)
     headline_metric: str = Field(pattern=r"^(recall|hit|mrr|ndcg)@[0-9]+$")
+    labels: LabelsConfig | None = None  # None: labels refer to this config's chunking
+    failures: FailuresConfig
 
     @model_validator(mode="after")
     def _check_systems(self) -> Self:
@@ -150,6 +192,8 @@ class EvaluationConfig(StrictModel):
             raise ValueError("every k in ks must be positive")
         if int(self.headline_metric.split("@")[1]) not in self.ks:
             raise ValueError(f"headline_metric {self.headline_metric!r} uses a k not in ks")
+        if self.failures.k not in self.ks:
+            raise ValueError(f"failures.k {self.failures.k} is not in ks")
         return self
 
 
@@ -179,6 +223,33 @@ class Config(StrictModel):
     def _top_k_covers_ks(self) -> Self:
         if max(self.evaluation.ks) > self.retrieval.top_k:
             raise ValueError("retrieval.top_k must be at least the largest k in evaluation.ks")
+        return self
+
+    @model_validator(mode="after")
+    def _dense_models_exist(self) -> Self:
+        variants = self.retrieval.dense_variants
+        for system in self.evaluation.systems:
+            if system.dense_model is not None and system.dense_model not in variants:
+                raise ValueError(
+                    f"system {system.name!r} uses dense_model {system.dense_model!r}, "
+                    f"which is not in retrieval.dense_variants {sorted(variants)}"
+                )
+        return self
+
+    def dense_for(self, system: SystemConfig) -> DenseConfig:
+        """Return the embedding model settings the system uses."""
+        if system.dense_model is None:
+            return self.retrieval.dense
+        return self.retrieval.dense_variants[system.dense_model]
+
+    @model_validator(mode="after")
+    def _rerank_is_configured(self) -> Self:
+        uses_rerank = any(s.retriever == "rerank" for s in self.evaluation.systems)
+        if uses_rerank and self.retrieval.rerank is None:
+            raise ValueError("a system uses the rerank retriever but retrieval.rerank is missing")
+        rerank = self.retrieval.rerank
+        if rerank is not None and rerank.candidates < max(self.evaluation.ks):
+            raise ValueError("retrieval.rerank.candidates must be at least the largest k in ks")
         return self
 
     @model_validator(mode="after")

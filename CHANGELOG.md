@@ -2,6 +2,36 @@
 
 All notable changes. Dates are when a step is merged into `main`.
 
+## Unreleased: failure analysis
+
+- Every run writes `failures.md`: each answerable question a system missed in the top
+  10, with expected and retrieved passages and automatic cause hints, plus counts per
+  cause, system and category (#9).
+- Causes are confirmed by a person in `data/qrels/failure_causes.jsonl`; checked by
+  `validate-questions` and protected by the guard hook (decision 012).
+
+## Unreleased: chunking strategies
+
+- `chunking.strategy`: `sentences` (as before) or `articles` (never cross a legal
+  article; table-of-contents lines and references such as "Article (10) of this Law"
+  are not article starts).
+- One passages file per chunking: `data/processed/passages_<tag>.jsonl`.
+- `evaluation.labels`: score the human labels on another chunking by text overlap,
+  without editing them (decision 009). Metrics accept groups of passages.
+- `configs/chunking_small.yaml` (150 words) and `configs/chunking_articles.yaml` (#8).
+
+## Unreleased: embedding models
+
+- Several embedding models in one config (`retrieval.dense_variants`, per-system
+  `dense_model`), each pinned, cached and loaded once per run.
+- `configs/embedding_models.yaml`: multilingual-e5-small vs BGE-M3, dense and hybrid (#7).
+
+## Unreleased: reranking
+
+- `rerank` retriever: a multilingual cross-encoder rescores the top 50 candidates of
+  a first-stage system (hybrid by default); new `hybrid_rerank` system in the default
+  config (#6).
+
 ## Unreleased: local interface
 
 - `arag app` (`make app`): a Gradio interface. A plain Search page for end users,

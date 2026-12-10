@@ -14,6 +14,7 @@ from pathlib import Path
 PROTECTED = {
     "data/raw/": "data/raw is read-only: the original PDFs are never modified",
     "data/qrels/questions.jsonl": "questions and relevance labels are written by a person only",
+    "data/qrels/failure_causes.jsonl": "confirmed failure causes are written by a person only",
     "results/": "run folders are written by `arag evaluate` only and are never overwritten",
 }
 ALLOWED = {"data/raw/SOURCES.md"}

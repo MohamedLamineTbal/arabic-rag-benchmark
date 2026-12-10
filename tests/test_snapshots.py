@@ -10,7 +10,7 @@ from arag.passages import Passage
 from arag.retrievers.factory import build_retriever
 from tests.conftest import default_config_dict, write_config
 from tests.ingest.test_pipeline import install_fixture_documents
-from tests.retrievers.helpers import FakeEncoder
+from tests.retrievers.helpers import FakeEncoder, FakeScorer
 from tests.snapshot import assert_snapshot
 
 QUERIES = [
@@ -48,10 +48,10 @@ def test_ingestion_snapshot(ingested: tuple[Config, list[Passage]]) -> None:
     assert_snapshot("ingest_fixtures.json", [p.model_dump() for p in passages])
 
 
-@pytest.mark.parametrize("system", ["bm25", "dense", "hybrid"])
+@pytest.mark.parametrize("system", ["bm25", "dense", "hybrid", "hybrid_rerank"])
 def test_retrieval_snapshot(ingested: tuple[Config, list[Passage]], system: str) -> None:
     cfg, passages = ingested
     config = next(s for s in cfg.evaluation.systems if s.name == system)
-    retriever = build_retriever(config, passages, cfg, encoder=FakeEncoder())
+    retriever = build_retriever(config, passages, cfg, FakeEncoder(), FakeScorer())
     ranked = {q: [h.passage_id for h in retriever.search(q, TOP_K)] for q in QUERIES}
     assert_snapshot(f"retrieval_{system}_fixtures.json", ranked)

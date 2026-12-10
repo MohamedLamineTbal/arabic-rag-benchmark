@@ -7,6 +7,7 @@ paths:
   cache_dir: data/processed/cache
   documents_csv: data/documents.csv
   qrels_path: data/qrels/questions.jsonl
+  failure_causes_path: data/qrels/failure_causes.jsonl  # written by a person
   results_dir: results
   report_path: docs/ingestion_report.md
 
@@ -34,6 +35,7 @@ cleaning:
   rejoin_hyphenated: true
 
 chunking:
+  strategy: sentences     # or articles: never cross a legal article
   target_words: 300
   overlap_words: 50
   max_sentence_words: 400  # longer sentences are cut; the only cut inside a sentence
@@ -65,6 +67,14 @@ retrieval:
   hybrid:
     rrf_k: 60
     members: [bm25, dense]
+  rerank:
+    model: cross-encoder/mmarco-mMiniLMv2-L12-H384-v1  # multilingual, trained with Arabic
+    revision: 1427fd652930e4ba29e8149678df786c240d8825  # pinned model version
+    first_stage: hybrid
+    candidates: 50         # first-stage hits rescored per query
+    max_length: 512        # query + passage tokens the model reads
+    batch_size: 16
+    device: cpu
 
 evaluation:
   systems:
@@ -74,11 +84,17 @@ evaluation:
       retriever: dense
     - name: hybrid
       retriever: hybrid
+    - name: hybrid_rerank
+      retriever: rerank
   baseline: bm25
   ks: [1, 5, 10]
   bootstrap_samples: 1000
   confidence: 0.95
   headline_metric: recall@5   # the metric shown per category and in comparisons first
+  failures:                   # the failure report (failures.md in each run)
+    k: 10                     # a miss: no labelled passage in the top 10
+    low_coverage: 0.3         # hint "semantics" when under 30% of question words are shared
+    excerpt_words: 60         # passage words shown per passage in the report
 
 app:
   search_system: hybrid    # the method end users search with in `arag app`

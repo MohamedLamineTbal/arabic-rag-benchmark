@@ -7,7 +7,7 @@ from arag.config import BM25Config, Config, DenseConfig, NormalizationConfig, Sy
 from arag.retrievers.base import Hit, top_k_hits
 from arag.retrievers.bm25 import BM25Retriever
 from arag.retrievers.dense import DenseRetriever, cached_encode, embedding_cache_key
-from arag.retrievers.factory import build_retriever, shared_encoder, uses_dense
+from arag.retrievers.factory import build_retriever, shared_encoders, uses_dense
 from arag.retrievers.hybrid import HybridRetriever, reciprocal_rank_fusion
 from tests.retrievers.helpers import FakeEncoder, corpus
 
@@ -121,4 +121,4 @@ def test_uses_dense(tmp_config: Config, kind: str, dense: bool) -> None:
 
 def test_no_encoder_is_loaded_for_bm25_only(tmp_config: Config) -> None:
     system = SystemConfig.model_validate({"name": "bm25", "retriever": "bm25"})
-    assert shared_encoder([system], tmp_config) is None
+    assert shared_encoders([system], tmp_config) == {}

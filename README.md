@@ -49,15 +49,17 @@ flowchart LR
     A[documents.csv] -->|arag download| B[PDFs in data/raw]
     B -->|arag ingest| C[pages + quality flags]
     C --> D[clean + chunk + language tag]
-    D --> E[passages.jsonl]
+    D --> E[passages_TAG.jsonl]
     E --> F[BM25]
     E --> G[Dense e5]
     F --> H[Hybrid RRF]
     G --> H
+    H --> R[Cross-encoder rerank]
     Q[questions.jsonl<br/>written by hand] -->|arag evaluate| I[results/run_id]
     F --> I
     G --> I
     H --> I
+    R --> I
 ```
 
 - **Extraction:** PyMuPDF, page by page, cached by file hash. Each page is checked
@@ -67,7 +69,9 @@ flowchart LR
 - **Normalization:** six Arabic rules, each switchable in the config, applied the same
   way to questions and passages.
 - **Retrievers:** BM25 (`rank_bm25`), dense (`intfloat/multilingual-e5-small`,
-  embeddings cached on disk), and hybrid with reciprocal rank fusion.
+  embeddings cached on disk), hybrid with reciprocal rank fusion, and a multilingual
+  cross-encoder that reranks the top 50 hybrid results. Models are pinned to exact
+  versions.
 - **Evaluation:** recall, hit, MRR and nDCG at 1/5/10, overall and per question
   category, with seeded bootstrap 95% intervals. Systems are compared with a paired
   bootstrap and only called better when the whole interval of the difference is
@@ -84,7 +88,15 @@ uv run arag ingest -c configs/default.yaml           # about 2 s -> 597 passages
 uv run arag search -c configs/default.yaml --system hybrid "ما مدة فترة التجربة؟"
 uv run arag evaluate -c configs/default.yaml --name default   # needs questions.jsonl
 uv run arag evaluate -c configs/normalization_ablation.yaml --name ablation
+uv run arag evaluate -c configs/embedding_models.yaml --name embeddings  # e5 vs BGE-M3
+uv run arag ingest -c configs/chunking_articles.yaml  # after the default ingest
+uv run arag evaluate -c configs/chunking_articles.yaml --name articles
 ```
+
+Each chunking writes its own `data/processed/passages_<tag>.jsonl`. Question labels
+refer to the default chunking; the chunking configs map them onto their own passages
+by shared text ([decision 009](docs/decisions/009-labels-across-chunkings.md)), so
+ingest `configs/default.yaml` first.
 
 The first dense run embeds all passages (about 75 s on a 4-core CPU); later runs reuse
 the cached embeddings. Without `make install-dense`, BM25 works on its own.
@@ -98,6 +110,7 @@ Every evaluation writes `results/<run_id>/` and never overwrites an earlier run:
 | `metrics.json` | overall and per-category metrics with intervals, comparisons, latency |
 | `per_query.csv` | every question × system, with hits, ranks and extraction flags |
 | `summary.md` | readable tables |
+| `failures.md` | every miss in the top 10, with expected vs retrieved passages and cause hints |
 
 ## Local interface
 

@@ -82,3 +82,11 @@ def test_ingest_refuses_a_changed_pdf(tmp_path: Path) -> None:
         f.write(b"\n% changed")
     with pytest.raises(ValueError, match="fixture_en"):
         ingest_all(cfg)
+
+
+def test_each_chunking_has_its_own_passages_file(tmp_path: Path) -> None:
+    data = default_config_dict()
+    cfg = Config.model_validate(data)
+    other = cfg.chunking.model_copy(update={"target_words": 99})
+    assert passages_path(cfg) != passages_path(cfg, other)
+    assert passages_path(cfg, other).name == f"passages_{other.tag()}.jsonl"

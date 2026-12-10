@@ -14,7 +14,7 @@ from arag.app.logic import (
 from arag.config import Config
 from arag.ingest.pipeline import passages_path
 from arag.passages import write_passages
-from tests.retrievers.helpers import FakeEncoder, corpus
+from tests.retrievers.helpers import FakeEncoder, FakeScorer, corpus
 
 IDS = {"p1", "p2", "p3", "p4"}
 
@@ -22,7 +22,7 @@ IDS = {"p1", "p2", "p3", "p4"}
 @pytest.fixture
 def service(tmp_config: Config) -> SearchService:
     write_passages(corpus(), passages_path(tmp_config))
-    return SearchService(tmp_config, encoder=FakeEncoder())
+    return SearchService(tmp_config, encoder=FakeEncoder(), scorer=FakeScorer())
 
 
 def test_service_needs_ingested_passages(tmp_config: Config) -> None:

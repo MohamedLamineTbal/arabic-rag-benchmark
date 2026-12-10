@@ -12,14 +12,23 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from arag.config import Config
+from arag.config import Config, SystemConfig
 from arag.documents import load_documents
 from arag.eval.qrels import CATEGORIES, Question, check_questions, load_questions
 from arag.ingest.pipeline import passages_path
 from arag.passages import Passage, read_passages
 from arag.retrievers.base import Retriever
 from arag.retrievers.dense import Encoder
-from arag.retrievers.factory import build_retriever, shared_encoder, uses_dense
+from arag.retrievers.factory import (
+    build_retriever,
+    model_key,
+    needs_model_extra,
+    shared_encoders,
+    shared_scorer,
+    uses_dense,
+    uses_rerank,
+)
+from arag.retrievers.rerank import Scorer
 
 logger = logging.getLogger(__name__)
 
@@ -43,12 +52,15 @@ def dense_installed() -> bool:
 class SearchService:
     """Builds each configured system once, on first use, and searches with it."""
 
-    def __init__(self, cfg: Config, encoder: Encoder | None = None) -> None:
+    def __init__(
+        self, cfg: Config, encoder: Encoder | None = None, scorer: Scorer | None = None
+    ) -> None:
         """Load the passages; retrievers are built when first searched.
 
         Args:
             cfg: the experiment config.
             encoder: embedding model override (tests pass a fake).
+            scorer: cross-encoder override (tests pass a fake).
 
         Raises:
             FileNotFoundError: when ingestion has not been run.
@@ -63,14 +75,22 @@ class SearchService:
         documents = load_documents(csv_path) if csv_path.is_file() else []
         self.titles = {d.doc_id: d.title for d in documents}
         self._encoder = encoder
+        self._encoders: dict[str, Encoder] = {}
+        self._scorer = scorer
         self._retrievers: dict[str, Retriever] = {}
 
     def systems(self) -> list[str]:
         """Return the names of the systems that can run here."""
-        can_embed = self._encoder is not None or dense_installed()
-        return [
-            s.name for s in self.cfg.evaluation.systems if can_embed or not uses_dense(s, self.cfg)
-        ]
+        installed = dense_installed()
+
+        def can_run(system: SystemConfig) -> bool:
+            if installed or not needs_model_extra(system, self.cfg):
+                return True
+            has_encoder = self._encoder is not None or not uses_dense(system, self.cfg)
+            has_scorer = self._scorer is not None or not uses_rerank(system)
+            return has_encoder and has_scorer
+
+        return [s.name for s in self.cfg.evaluation.systems if can_run(s)]
 
     def user_system(self) -> str:
         """Return the system end users search with: the configured one if it can run here."""
@@ -84,9 +104,14 @@ class SearchService:
     def _retriever(self, name: str) -> Retriever:
         if name not in self._retrievers:
             system = next(s for s in self.cfg.evaluation.systems if s.name == name)
-            if self._encoder is None and uses_dense(system, self.cfg):
-                self._encoder = shared_encoder([system], self.cfg)
-            self._retrievers[name] = build_retriever(system, self.passages, self.cfg, self._encoder)
+            needs_load = self._encoder is None and uses_dense(system, self.cfg)
+            if needs_load and model_key(self.cfg.dense_for(system)) not in self._encoders:
+                self._encoders.update(shared_encoders([system], self.cfg))
+            if self._scorer is None and uses_rerank(system):
+                self._scorer = shared_scorer([system], self.cfg)
+            self._retrievers[name] = build_retriever(
+                system, self.passages, self.cfg, self._encoder or self._encoders, self._scorer
+            )
         return self._retrievers[name]
 
     def search(self, query: str, systems: list[str], k: int) -> dict[str, list[ResultRow]]:

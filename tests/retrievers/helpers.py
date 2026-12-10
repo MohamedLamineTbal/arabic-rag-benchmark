@@ -3,6 +3,7 @@
 import hashlib
 
 import numpy as np
+import numpy.typing as npt
 
 from arag.normalize.tokenize import tokenize
 from arag.passages import Passage
@@ -49,3 +50,17 @@ class FakeEncoder:
                 out[row, bucket] += 1.0
         norms = np.linalg.norm(out, axis=1, keepdims=True)
         return out / np.where(norms == 0, 1.0, norms)
+
+
+class FakeScorer:
+    """Scores a passage by how many query tokens it contains: a stand-in cross-encoder."""
+
+    name = "fake-scorer"
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def score(self, query: str, texts: list[str], batch_size: int) -> npt.NDArray[np.float64]:
+        self.calls += 1
+        words = set(tokenize(query))
+        return np.array([len(words & set(tokenize(t))) for t in texts], dtype=np.float64)

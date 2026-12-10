@@ -13,7 +13,19 @@ import numpy as np
 
 from arag.config import Config
 from arag.eval.bootstrap import Interval, bootstrap_mean, excludes_zero, paired_bootstrap_diff
-from arag.eval.metrics import first_relevant_rank, query_metrics
+from arag.eval.failures import (
+    Failure,
+    FailureCause,
+    cause_counts,
+    cause_hints,
+    check_failure_causes,
+    is_miss,
+    load_failure_causes,
+    render_failures,
+    stale_causes,
+)
+from arag.eval.labels import map_relevance
+from arag.eval.metrics import Relevant, as_groups, first_relevant_rank, query_metrics
 from arag.eval.qrels import CATEGORIES, Question, check_questions, load_questions
 from arag.eval.report import render_summary
 from arag.ingest.extract import file_sha256
@@ -21,7 +33,8 @@ from arag.ingest.pipeline import passages_path
 from arag.passages import Passage, read_passages
 from arag.retrievers.base import Retriever
 from arag.retrievers.dense import Encoder
-from arag.retrievers.factory import build_retriever, shared_encoder
+from arag.retrievers.factory import build_retriever, shared_encoders, shared_scorer
+from arag.retrievers.rerank import Scorer
 from arag.runs import create_run_dir, make_run_id, seed_everything
 
 logger = logging.getLogger(__name__)
@@ -62,8 +75,106 @@ def load_checked_questions(cfg: Config, passages: list[Passage]) -> list[Questio
     return questions
 
 
+@dataclass
+class Labels:
+    """The relevance used for scoring, and the passages the labels refer to."""
+
+    relevance: dict[str, Relevant]
+    passages: dict[str, Passage]
+    chunking: str
+    mapped: bool
+    unmapped: list[str] = field(default_factory=list)
+
+
+def resolve_labels(cfg: Config, passages: list[Passage]) -> tuple[list[Question], Labels]:
+    """Load the questions and the relevance to score them with.
+
+    When the labels were written on another chunking (`evaluation.labels`), each
+    labelled passage is mapped to the overlapping passages of this chunking.
+
+    Raises:
+        QuestionsError: when the questions file is missing or invalid.
+        FileNotFoundError: when the labels' chunking has not been ingested.
+    """
+    settings = cfg.evaluation.labels
+    if settings is None or settings.chunking == cfg.chunking:
+        questions = load_checked_questions(cfg, passages)
+        relevance: dict[str, Relevant] = {q.qid: set(q.relevant) for q in questions}
+        by_id = {p.passage_id: p for p in passages}
+        return questions, Labels(relevance, by_id, cfg.chunking.tag(), mapped=False)
+    label_file = passages_path(cfg, settings.chunking)
+    if not label_file.is_file():
+        raise FileNotFoundError(
+            f"{label_file} not found; the labels refer to that chunking, so ingest it "
+            "first (e.g. `arag ingest -c configs/default.yaml`)"
+        )
+    label_passages = read_passages(label_file)
+    questions = load_checked_questions(cfg, label_passages)
+    groups, unmapped = map_relevance(questions, label_passages, passages, settings.min_overlap)
+    if unmapped:
+        logger.warning("%d labelled passages overlap no passage enough", len(unmapped))
+    labels = Labels(
+        {qid: g for qid, g in groups.items()},
+        {p.passage_id: p for p in label_passages},
+        settings.chunking.tag(),
+        mapped=True,
+        unmapped=unmapped,
+    )
+    return questions, labels
+
+
+def load_checked_causes(
+    cfg: Config, questions: list[Question]
+) -> dict[tuple[str, str], FailureCause]:
+    """Load the human-confirmed failure causes, or raise QuestionsError if invalid."""
+    causes, problems = load_failure_causes(cfg.paths.failure_causes_path)
+    problems += check_failure_causes(causes, questions)
+    if problems:
+        path = cfg.paths.failure_causes_path
+        raise QuestionsError(f"{path} is invalid:\n" + "\n".join(problems))
+    return causes
+
+
+def collect_failures(
+    results: dict[str, list[QueryResult]],
+    labels: Labels,
+    passages: dict[str, Passage],
+    cfg: Config,
+    causes: dict[tuple[str, str], FailureCause],
+) -> list[Failure]:
+    """Return every system's misses on answerable questions, with cause hints."""
+    settings = cfg.evaluation.failures
+    norms = {s.name: cfg.normalization_for(s) for s in cfg.evaluation.systems}
+    failures = []
+    for system, rows in results.items():
+        for r in rows:
+            q = r.question
+            relevant = labels.relevance.get(q.qid, set())
+            if q.category == "no_answer" or not is_miss(r.ranked, relevant, settings.k):
+                continue
+            expected = [labels.passages[pid] for pid in q.relevant]
+            hints = cause_hints(
+                q,
+                expected,
+                all(as_groups(relevant)),
+                norms[system],
+                settings.low_coverage,
+                cfg.language.mixed_min_share,
+            )
+            retrieved = [passages[pid] for pid in r.ranked[:TOP_SHOWN]]
+            failures.append(
+                Failure(system, q, expected, retrieved, hints, causes.get((q.qid, system)))
+            )
+    return failures
+
+
 def run_system(
-    name: str, retriever: Retriever, questions: list[Question], top_k: int, ks: list[int]
+    name: str,
+    retriever: Retriever,
+    questions: list[Question],
+    relevance: dict[str, Relevant],
+    top_k: int,
+    ks: list[int],
 ) -> list[QueryResult]:
     """Search every question and score the answerable ones.
 
@@ -71,6 +182,7 @@ def run_system(
         name: the system's name.
         retriever: the built retriever.
         questions: all questions, including no_answer ones.
+        relevance: what counts as relevant, per answerable question id.
         top_k: how many passages to retrieve.
         ks: cut-offs to score.
 
@@ -83,7 +195,7 @@ def run_system(
         hits = retriever.search(q.question, top_k)
         latency = (time.perf_counter() - start) * 1000.0
         ranked = [h.passage_id for h in hits]
-        scores = query_metrics(ranked, set(q.relevant), ks) if q.relevant else {}
+        scores = query_metrics(ranked, relevance[q.qid], ks) if q.relevant else {}
         results.append(QueryResult(name, q, ranked, latency, scores))
     return results
 
@@ -170,11 +282,15 @@ def summarize(results: dict[str, list[QueryResult]], cfg: Config) -> dict[str, o
 
 
 def write_per_query(
-    path: Path, results: dict[str, list[QueryResult]], passages: dict[str, Passage]
+    path: Path,
+    results: dict[str, list[QueryResult]],
+    passages: dict[str, Passage],
+    labels: Labels,
 ) -> None:
     """Write one CSV row per system and question, with what was retrieved and why it may fail.
 
-    Rows are never dropped: no_answer questions and misses are kept.
+    Rows are never dropped: no_answer questions and misses are kept. `relevant` lists the
+    labelled passage ids, from the labels' chunking.
     """
     metric_names = sorted({m for rows in results.values() for r in rows for m in r.metrics})
     columns = [
@@ -187,9 +303,10 @@ def write_per_query(
         writer.writeheader()
         for rows in results.values():
             for r in rows:
-                relevant = [passages[pid] for pid in r.question.relevant]
+                relevant = [labels.passages[pid] for pid in r.question.relevant]
                 top1 = passages[r.ranked[0]] if r.ranked else None
-                rank = first_relevant_rank(r.ranked, set(r.question.relevant))
+                wanted = labels.relevance.get(r.question.qid, set())
+                rank = first_relevant_rank(r.ranked, wanted)
                 writer.writerow(
                     {
                         "system": r.system,
@@ -209,7 +326,13 @@ def write_per_query(
                 )
 
 
-def evaluate(cfg: Config, config_path: Path, name: str, encoder: Encoder | None = None) -> Path:
+def evaluate(
+    cfg: Config,
+    config_path: Path,
+    name: str,
+    encoder: Encoder | None = None,
+    scorer: Scorer | None = None,
+) -> Path:
     """Evaluate every configured system and write the run folder.
 
     Args:
@@ -217,33 +340,43 @@ def evaluate(cfg: Config, config_path: Path, name: str, encoder: Encoder | None 
         config_path: the YAML file, copied into the run folder unchanged.
         name: a short name for the run id.
         encoder: embedding model override (tests pass a fake).
+        scorer: cross-encoder override (tests pass a fake).
 
     Returns:
-        The run folder with run.json, config.yaml, metrics.json, per_query.csv and
-        summary.md.
+        The run folder with run.json, config.yaml, metrics.json, per_query.csv,
+        summary.md and failures.md.
 
     Raises:
-        QuestionsError: when the questions file is missing or invalid.
-        FileNotFoundError: when ingestion has not been run.
+        QuestionsError: when the questions or failure-causes file is missing or invalid.
+        FileNotFoundError: when ingestion has not been run, for this chunking or the
+            labels' chunking.
     """
     seed_everything(cfg.seed)
     passages_file = passages_path(cfg)
     if not passages_file.is_file():
         raise FileNotFoundError(f"{passages_file} not found; run `arag ingest` first")
     passages = read_passages(passages_file)
-    questions = load_checked_questions(cfg, passages)
+    questions, labels = resolve_labels(cfg, passages)
+    causes = load_checked_causes(cfg, questions)
 
-    if encoder is None:
-        encoder = shared_encoder(cfg.evaluation.systems, cfg)  # loaded before any timing
+    # Models are loaded before any timing; a passed encoder (tests) serves every system.
+    encoders = encoder if encoder is not None else shared_encoders(cfg.evaluation.systems, cfg)
+    if scorer is None:
+        scorer = shared_scorer(cfg.evaluation.systems, cfg)
     results: dict[str, list[QueryResult]] = {}
     index_seconds: dict[str, float] = {}
     for system in cfg.evaluation.systems:
         start = time.perf_counter()
-        retriever = build_retriever(system, passages, cfg, encoder)
+        retriever = build_retriever(system, passages, cfg, encoders, scorer)
         index_seconds[system.name] = time.perf_counter() - start
         logger.info("Built %s in %.1fs", system.name, index_seconds[system.name])
         results[system.name] = run_system(
-            system.name, retriever, questions, cfg.retrieval.top_k, cfg.evaluation.ks
+            system.name,
+            retriever,
+            questions,
+            labels.relevance,
+            cfg.retrieval.top_k,
+            cfg.evaluation.ks,
         )
 
     run_id = make_run_id(name, datetime.now())
@@ -252,11 +385,40 @@ def evaluate(cfg: Config, config_path: Path, name: str, encoder: Encoder | None 
     summary = summarize(results, cfg)
     summary["run_id"] = run_id
     summary["index_seconds"] = index_seconds
+    summary["labels"] = {
+        "chunking": labels.chunking,
+        "evaluated_chunking": cfg.chunking.tag(),
+        "mapped_by_overlap": labels.mapped,
+        "min_overlap": cfg.evaluation.labels.min_overlap if cfg.evaluation.labels else None,
+        "unmapped": labels.unmapped,
+    }
     summary["inputs_sha256"] = {
         "passages": file_sha256(passages_file),
         "questions": file_sha256(cfg.paths.qrels_path),
     }
+    by_id = {p.passage_id: p for p in passages}
+    failures = collect_failures(results, labels, by_id, cfg, causes)
+    systems = list(results)
+    stale = stale_causes(failures, causes, systems)
+    summary["failures"] = {
+        "k": cfg.evaluation.failures.k,
+        "counts": cause_counts(failures),
+        "confirmed_but_found": [f"{c.qid}:{c.system}" for c in stale],
+    }
     (run_dir / "metrics.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    write_per_query(run_dir / "per_query.csv", results, {p.passage_id: p for p in passages})
+    write_per_query(run_dir / "per_query.csv", results, by_id, labels)
+    answerable = {
+        s: sum(r.question.category != "no_answer" for r in rows) for s, rows in results.items()
+    }
+    (run_dir / "failures.md").write_text(
+        render_failures(
+            failures,
+            answerable,
+            cfg.evaluation.failures.k,
+            stale,
+            cfg.evaluation.failures.excerpt_words,
+        ),
+        encoding="utf-8",
+    )
     (run_dir / "summary.md").write_text(render_summary(summary), encoding="utf-8")
     return run_dir
