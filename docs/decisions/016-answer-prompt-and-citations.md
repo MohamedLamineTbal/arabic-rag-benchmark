@@ -34,3 +34,47 @@ combined with structured outputs); claims that list passage ids (chosen).
 **Consequences.** Claim-level citations make faithfulness checkable claim by claim (#13).
 The answer is only as good as the top five passages: a retrieval miss leads to a wrong
 answer or an abstention, which is reported, not hidden.
+
+## Generation metrics (#13)
+
+**Context.** `arag evaluate` must report answer quality next to retrieval, per category,
+with intervals. Some judgments need a model; those must stay checkable against people.
+
+**Options.** Ragas (ready-made faithfulness and correctness, but its prompts and claim
+splitting are English-oriented, it adds an LLM framework and its own provider
+settings, and its calls bypass our cache and decision ids); custom metrics on our
+claim-and-citation format (chosen).
+
+**Decision.**
+
+- **Without a model** (`src/arag/eval/answer_metrics.py`, checked by hand in tests):
+  - *abstention accuracy*: 1 when the answer abstains on a `no_answer` question or
+    answers any other question; a broken reply is wrong either way. Its `no_answer` row
+    is the abstention rate, the other rows the answer rate.
+  - *citation precision*: share of cited passages that are labelled relevant, on
+    answerable questions answered with at least one citation. Labels can miss
+    passages that also hold the answer, so this is a lower bound.
+  - *citation recall*: share of labelled passages cited, on every answerable question
+    (0 when it did not answer). It is capped by retrieval: only the top k can be cited.
+- **With the LLM judge** (`src/arag/eval/judge.py`, `prompts/judge_v1.yaml`, through the
+  same cached `Generator`; `generation.judge` in the config):
+  - *faithfulness*: each claim is judged against the text of the given passages it
+    cites; an answer scores the share of supported claims. A claim citing no given
+    passage is unsupported by rule, without a call.
+  - *correctness*: the answer is judged against the person's reference answer, when the
+    question has one (optional `answer` field; reference answers are written by a person,
+    like the questions). Not answering an answerable question is incorrect by rule.
+  - Verdicts are strict booleans; an unreadable or cut-off judge reply gives no
+    verdict, is counted as unreadable and is left out of the mean.
+  - Every decision is saved in `judgments.jsonl` with a `decision_id` that depends only
+    on what was judged, so human labels stay valid when the judge changes (#14). The
+    judge is the same model family as the answer writer by default; self-preference
+    is one reason its agreement with people is measured.
+- **Aggregation like retrieval.** Seeded bootstrap intervals overall and per category; a
+  metric that does not apply to a question is left out and `n` says how many questions
+  each number covers. Systems are compared with the first generation system by a
+  paired bootstrap over the questions where the metric applies to both. Every answer and
+  its values are in `answer_scores.csv`.
+
+**Consequences.** Faithfulness and correctness are only as trustworthy as the judge's
+agreement with human labels, which is reported with every judged run (#14).

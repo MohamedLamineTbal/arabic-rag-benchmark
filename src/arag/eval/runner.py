@@ -12,6 +12,12 @@ from pathlib import Path
 import numpy as np
 
 from arag.config import Config
+from arag.eval.answer_eval import (
+    judge_counts,
+    score_answers,
+    summarize_answer_scores,
+    write_answer_scores,
+)
 from arag.eval.bootstrap import Interval, bootstrap_mean, excludes_zero, paired_bootstrap_diff
 from arag.eval.crosslingual import cross_lingual_gaps
 from arag.eval.failures import (
@@ -25,6 +31,7 @@ from arag.eval.failures import (
     render_failures,
     stale_causes,
 )
+from arag.eval.judge import Judge, Judgment, write_judgments
 from arag.eval.labels import map_relevance
 from arag.eval.metrics import Relevant, as_groups, first_relevant_rank, query_metrics
 from arag.eval.qrels import (
@@ -385,6 +392,7 @@ def evaluate(
     encoder: Encoder | None = None,
     scorer: Scorer | None = None,
     generator: Generator | None = None,
+    judge: Generator | None = None,
 ) -> Path:
     """Evaluate every configured system and write the run folder.
 
@@ -396,10 +404,13 @@ def evaluate(
         scorer: cross-encoder override (tests pass a fake).
         generator: language model override (tests pass a fake); used only when the
             config has a `generation` section.
+        judge: judge model override (tests pass a fake); used only when the config
+            has a `generation.judge` section.
 
     Returns:
         The run folder with run.json, config.yaml, metrics.json, per_query.csv,
-        summary.md and failures.md, plus answers.jsonl when answers are generated.
+        summary.md and failures.md; with generation also answers.jsonl and
+        answer_scores.csv, and judgments.jsonl when a judge is configured.
 
     Raises:
         QuestionsError: when the questions or failure-causes file is missing or invalid.
@@ -439,6 +450,13 @@ def evaluate(
         ranked = {s: {r.question.qid: r.ranked for r in rows} for s, rows in results.items()}
         llm = generator if generator is not None else make_generator(cfg.generation.llm)
         answers = generate_run_answers(cfg, questions, ranked, by_id, llm)
+    judgments: list[Judgment] | None = None
+    if cfg.generation is not None and cfg.generation.judge is not None:
+        settings = cfg.generation.judge
+        judge_llm = judge if judge is not None else make_generator(settings.llm)
+        judgments = Judge(settings, judge_llm, cfg.paths.cache_dir).judge_all(
+            answers, {q.qid: q for q in questions}, by_id
+        )
 
     run_id = make_run_id(name, datetime.now())
     run_dir = create_run_dir(cfg.paths.results_dir, run_id, cfg.seed, f"evaluate {config_path}")
@@ -458,7 +476,23 @@ def evaluate(
         "questions": file_sha256(cfg.paths.qrels_path),
     }
     if cfg.generation is not None:
-        summary["generation"] = generation_summary(cfg, answers)
+        gen_summary = generation_summary(cfg, answers)
+        scores = score_answers(answers, {q.qid: q for q in questions}, labels.relevance, judgments)
+        gen_summary["quality"] = summarize_answer_scores(
+            scores,
+            cfg.generation.systems[0],
+            cfg.evaluation.bootstrap_samples,
+            cfg.evaluation.confidence,
+            cfg.seed,
+        )
+        if judgments is not None and cfg.generation.judge is not None:
+            gen_summary["judge"] = {
+                "model": cfg.generation.judge.llm.model,
+                "served_by": sorted({j.model for j in judgments if j.model}),
+                "prompt_version": sorted({j.prompt_version for j in judgments if j.prompt_version}),
+                "decisions": judge_counts(judgments),
+            }
+        summary["generation"] = gen_summary
     failures = collect_failures(results, labels, by_id, cfg, causes)
     systems = list(results)
     stale = stale_causes(failures, causes, systems)
@@ -471,6 +505,9 @@ def evaluate(
     write_per_query(run_dir / "per_query.csv", results, by_id, labels)
     if answers:
         write_answers(run_dir / "answers.jsonl", answers)
+        write_answer_scores(run_dir / "answer_scores.csv", scores)
+    if judgments is not None:
+        write_judgments(run_dir / "judgments.jsonl", judgments)
     answerable = {
         s: sum(r.question.category != "no_answer" for r in rows) for s, rows in results.items()
     }

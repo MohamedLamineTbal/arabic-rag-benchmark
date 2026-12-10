@@ -15,6 +15,7 @@ from typer.testing import CliRunner
 
 from arag.cli import app
 from arag.config import Config, load_config
+from arag.eval.judge import read_judgments
 from arag.eval.runner import QuestionsError, evaluate
 from arag.generate.run import read_answers
 from arag.ingest.pipeline import ingest_all
@@ -225,7 +226,7 @@ def test_invalid_failure_causes_stop_the_run(tmp_path: Path) -> None:
         evaluate(cfg, config_path, "bad")
 
 
-def _generation_config(tmp_path: Path) -> Path:
+def _generation_config(tmp_path: Path, judge: bool = False) -> Path:
     data = yaml.safe_load(
         _small_chunk_config(tmp_path, [{"name": "bm25", "retriever": "bm25"}]).read_text(
             encoding="utf-8"
@@ -236,6 +237,11 @@ def _generation_config(tmp_path: Path) -> Path:
     )["generation"]
     data["generation"]["systems"] = ["bm25"]
     data["generation"]["prompt_file"] = str(PROJECT_ROOT / "prompts" / "answer_v1.yaml")
+    if judge:
+        prompt = str(PROJECT_ROOT / "prompts" / "judge_v1.yaml")
+        data["generation"]["judge"]["prompt_file"] = prompt
+    else:
+        data["generation"].pop("judge")
     return write_config(tmp_path, data)
 
 
@@ -298,6 +304,44 @@ def test_cli_ask_needs_a_generation_section(tmp_path: Path) -> None:
     result = CliRunner().invoke(app, ["ask", "--config", str(config_path), "q"])
     assert result.exit_code == 1
     assert "no `generation` section" in result.output
+
+
+def test_run_with_judge_reports_answer_quality(tmp_path: Path) -> None:
+    config_path = _generation_config(tmp_path, judge=True)
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    passages, _ = ingest_all(cfg)
+    _write_questions(cfg, passages)
+    rows = [json.loads(line) for line in cfg.paths.qrels_path.read_text("utf-8").splitlines()]
+    rows[3]["answer"] = "البيانات الشخصية محمية"  # test data: a reference answer for t4
+    cfg.paths.qrels_path.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
+    )
+    judge = FakeGenerator(lambda r: {"reason": "fake", "verdict": True}, name="judge")
+
+    run_dir = evaluate(cfg, config_path, "judged", generator=FakeGenerator(), judge=judge)
+
+    assert {"answers.jsonl", "answer_scores.csv", "judgments.jsonl"} <= {
+        p.name for p in run_dir.iterdir()
+    }
+    metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+    quality = metrics["generation"]["quality"]
+    assert quality["metrics"] == [
+        "abstention_accuracy", "citation_precision", "citation_recall", "faithfulness",
+        "correctness",
+    ]  # fmt: skip
+    overall = quality["systems"]["bm25"]["overall"]
+    assert overall["abstention_accuracy"]["n"] == 5
+    assert overall["correctness"]["n"] == 1  # only t4 has a reference answer
+    no_answer = quality["systems"]["bm25"]["per_category"]["no_answer"]
+    assert no_answer["abstention_accuracy"]["mean"] == 1.0  # t5 abstained
+    decisions = metrics["generation"]["judge"]["decisions"]
+    assert decisions["correctness"]["judge"] + decisions["correctness"]["rule"] == 1
+    summary = (run_dir / "summary.md").read_text(encoding="utf-8")
+    assert "## Answer quality" in summary
+    assert "### bm25 per category" in summary
+    judged = read_judgments(run_dir / "judgments.jsonl")
+    assert {j.metric for j in judged} == {"faithfulness", "correctness"}
 
 
 def test_cross_lingual_gap_on_twin_pairs(tmp_path: Path) -> None:

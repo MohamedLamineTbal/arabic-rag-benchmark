@@ -125,7 +125,10 @@ def test_parse_keeps_problems_without_repairing() -> None:
     ]
 
 
-@pytest.mark.parametrize("text", ["not json", '{"abstain": "maybe"}', '{"claims": []}'])
+@pytest.mark.parametrize(
+    "text",
+    ["not json", '{"abstain": "maybe"}', '{"claims": []}', '{"abstain": "true", "claims": []}'],
+)
 def test_unparseable_reply_is_a_problem_not_an_abstention(text: str) -> None:
     abstained, claims, problems = parse_reply(reply(text), ["p1"])
     assert (abstained, claims) == (False, [])

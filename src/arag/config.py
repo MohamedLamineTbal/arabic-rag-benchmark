@@ -246,6 +246,13 @@ class LLMConfig(StrictModel):
     max_retries: int = Field(ge=0)
 
 
+class JudgeConfig(StrictModel):
+    """An LLM that judges faithfulness and correctness of answers (decision 016)."""
+
+    llm: LLMConfig
+    prompt_file: Path  # versioned judge prompt, relative to the project root
+
+
 class GenerationConfig(StrictModel):
     """Answers written from retrieved passages, with citations (decision 016)."""
 
@@ -255,6 +262,7 @@ class GenerationConfig(StrictModel):
         min_length=1
     )  # retrieval systems feeding the prompt; first = baseline
     k: int = Field(gt=0)  # passages given to the model
+    judge: JudgeConfig | None = None  # None: only metrics that need no model
 
 
 class AppConfig(StrictModel):
@@ -396,6 +404,11 @@ def load_config(path: Path) -> Config:
         "retrieval": _resolve_store(config.retrieval, root),
     }
     gen = config.generation
-    if gen is not None and not gen.prompt_file.is_absolute():
-        update["generation"] = gen.model_copy(update={"prompt_file": root / gen.prompt_file})
+    if gen is not None:
+        changes: dict[str, object] = {"prompt_file": root / gen.prompt_file}
+        if gen.judge is not None:
+            changes["judge"] = gen.judge.model_copy(
+                update={"prompt_file": root / gen.judge.prompt_file}
+            )
+        update["generation"] = gen.model_copy(update=changes)
     return config.model_copy(update=update)

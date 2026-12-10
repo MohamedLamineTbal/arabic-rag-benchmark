@@ -125,6 +125,8 @@ Every evaluation writes `results/<run_id>/` and never overwrites an earlier run:
 | `summary.md` | readable tables |
 | `failures.md` | every miss in the top 10, with expected vs retrieved passages and cause hints |
 | `answers.jsonl` | with a `generation` section: every answer, its claims, citations and problems |
+| `answer_scores.csv` | every answer × metric: abstention, citation precision and recall, faithfulness, correctness |
+| `judgments.jsonl` | with `generation.judge`: every LLM-judge decision, its reason and its id |
 
 ## Answers with citations
 
@@ -142,6 +144,12 @@ uv run arag evaluate -c configs/generation.yaml --name answers   # + answers.jso
 
 Every reply is cached on disk by model and prompt hash, so repeating a run costs
 nothing and gives the same answers. The prompt is a versioned file in `prompts/`.
+
+The run then reports answer quality next to retrieval, overall and per category with
+bootstrap intervals: abstention accuracy (abstains on `no_answer`, answers the rest),
+citation precision and recall against the labelled passages, and, with an LLM judge,
+faithfulness (each claim supported by the passages it cites) and correctness against
+an optional reference answer written by a person.
 
 ## Local interface
 
