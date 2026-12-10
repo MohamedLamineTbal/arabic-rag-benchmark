@@ -25,6 +25,7 @@ class PathsConfig(StrictModel):
     cache_dir: Path
     documents_csv: Path
     qrels_path: Path
+    failure_causes_path: Path  # human-confirmed failure causes (JSON lines)
     results_dir: Path
     report_path: Path
 
@@ -162,6 +163,14 @@ class SystemConfig(StrictModel):
     dense_model: str | None = None  # a key of retrieval.dense_variants; None = retrieval.dense
 
 
+class FailuresConfig(StrictModel):
+    """How misses are found and shown in the failure report."""
+
+    k: int = Field(gt=0)  # a miss: no labelled passage in the top k
+    low_coverage: float = Field(gt=0.0, le=1.0)  # shared-word share that hints at wording
+    excerpt_words: int = Field(gt=0)  # passage words shown per passage
+
+
 class EvaluationConfig(StrictModel):
     systems: list[SystemConfig] = Field(min_length=1)
     baseline: str
@@ -170,6 +179,7 @@ class EvaluationConfig(StrictModel):
     confidence: float = Field(gt=0.0, lt=1.0)
     headline_metric: str = Field(pattern=r"^(recall|hit|mrr|ndcg)@[0-9]+$")
     labels: LabelsConfig | None = None  # None: labels refer to this config's chunking
+    failures: FailuresConfig
 
     @model_validator(mode="after")
     def _check_systems(self) -> Self:
@@ -182,6 +192,8 @@ class EvaluationConfig(StrictModel):
             raise ValueError("every k in ks must be positive")
         if int(self.headline_metric.split("@")[1]) not in self.ks:
             raise ValueError(f"headline_metric {self.headline_metric!r} uses a k not in ks")
+        if self.failures.k not in self.ks:
+            raise ValueError(f"failures.k {self.failures.k} is not in ks")
         return self
 
 

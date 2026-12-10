@@ -110,6 +110,7 @@ Every evaluation writes `results/<run_id>/` and never overwrites an earlier run:
 | `metrics.json` | overall and per-category metrics with intervals, comparisons, latency |
 | `per_query.csv` | every question × system, with hits, ranks and extraction flags |
 | `summary.md` | readable tables |
+| `failures.md` | every miss in the top 10, with expected vs retrieved passages and cause hints |
 
 ## Local interface
 

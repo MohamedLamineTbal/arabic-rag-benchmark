@@ -66,11 +66,19 @@ def test_full_pipeline_writes_a_complete_run(tmp_path: Path) -> None:
     install_fixture_documents(cfg)
     passages, _ = ingest_all(cfg)
     _write_questions(cfg, passages)
+    cfg.paths.failure_causes_path.write_text(
+        json.dumps(
+            {"qid": "t1", "system": "bm25", "cause": "normalization",
+             "note": "the article ال is not stripped"},
+            ensure_ascii=False,
+        ) + "\n",
+        encoding="utf-8",
+    )  # fmt: skip
 
     run_dir = evaluate(cfg, config_path, "e2e", encoder=FakeEncoder(), scorer=FakeScorer())
 
     assert {p.name for p in run_dir.iterdir()} == {
-        "run.json", "config.yaml", "metrics.json", "per_query.csv", "summary.md"
+        "run.json", "config.yaml", "metrics.json", "per_query.csv", "summary.md", "failures.md"
     }  # fmt: skip
     assert (run_dir / "config.yaml").read_bytes() == config_path.read_bytes()
     metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
@@ -93,6 +101,13 @@ def test_full_pipeline_writes_a_complete_run(tmp_path: Path) -> None:
     no_answer = [r for r in rows if r["category"] == "no_answer"]
     assert all(r["recall@5"] == "" for r in no_answer)
     assert "Overall" in (run_dir / "summary.md").read_text(encoding="utf-8")
+
+    # t1 is bm25's only miss in the top 10; its cause was confirmed by a person.
+    assert metrics["failures"]["counts"]["bm25"]["confirmed"] == {"normalization": 1}
+    assert metrics["failures"]["confirmed_but_found"] == []
+    report = (run_dir / "failures.md").read_text(encoding="utf-8")
+    assert "### bm25 · t1 · simple_ar" in report
+    assert "normalization the article ال is not stripped" in report
 
 
 def test_runs_are_never_overwritten(tmp_path: Path) -> None:
@@ -138,7 +153,7 @@ def test_cli_from_download_folder_to_results(tmp_path: Path) -> None:
     _write_questions(cfg, passages)
     result = runner.invoke(app, ["validate-questions", *c])
     assert result.exit_code == 0, result.output
-    assert "5 questions: valid" in result.output
+    assert "5 questions, 0 confirmed failure causes: valid" in result.output
 
     result = runner.invoke(app, ["search", *c, "الإجازة السنوية", "--k", "2"])
     assert result.exit_code == 0
@@ -193,3 +208,16 @@ def test_missing_label_chunking_stops_the_run(tmp_path: Path) -> None:
     ingest_all(cfg)
     with pytest.raises(FileNotFoundError, match="labels refer to that chunking"):
         evaluate(cfg, config_path, "x")
+
+
+def test_invalid_failure_causes_stop_the_run(tmp_path: Path) -> None:
+    config_path = _small_chunk_config(tmp_path, [{"name": "bm25", "retriever": "bm25"}])
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    passages, _ = ingest_all(cfg)
+    _write_questions(cfg, passages)
+    cfg.paths.failure_causes_path.write_text(
+        '{"qid": "t5", "system": "bm25", "cause": "semantics"}\n', encoding="utf-8"
+    )
+    with pytest.raises(QuestionsError, match="no_answer"):
+        evaluate(cfg, config_path, "bad")

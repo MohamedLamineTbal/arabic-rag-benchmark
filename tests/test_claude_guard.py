@@ -37,6 +37,7 @@ def bash(command: str) -> dict[str, object]:
     [
         "data/raw/labor_regulations_ar.pdf",
         "data/qrels/questions.jsonl",
+        "data/qrels/failure_causes.jsonl",
         "results/20261208-101500_default/metrics.json",
         str(ROOT / "data/qrels/questions.jsonl"),
         ".env",
