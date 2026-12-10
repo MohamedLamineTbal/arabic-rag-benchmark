@@ -6,6 +6,8 @@
  * prefix when the backend is called directly instead.
  */
 
+import type { FailureRecord, RunComparison } from "./reports";
+
 export type Lang = "ar" | "en" | "mixed";
 export type RetrieverName = "bm25" | "dense" | "hybrid" | "rerank";
 
@@ -128,6 +130,7 @@ export interface FailureReport {
   run_id: string;
   counts: Record<string, unknown> | null;
   failures_md: string;
+  failures?: FailureRecord[] | null; // null for runs made before failures.jsonl
 }
 
 export interface Chunking {
@@ -406,6 +409,8 @@ export const api = {
   run: (id: string, f?: Fetch) => request<RunDetail>(`/runs/${enc(id)}`, {}, f),
   queries: (id: string, filter: { system?: string; category?: string } = {}, f?: Fetch) =>
     request<QueryRows>(`/runs/${enc(id)}/queries${query(filter)}`, {}, f),
+  compare: (q: { a: string; system_a: string; b: string; system_b: string; metric: string }, f?: Fetch) =>
+    request<RunComparison>(`/compare${query(q)}`, {}, f),
   failures: (id: string, f?: Fetch) => request<FailureReport>(`/runs/${enc(id)}/failures`, {}, f),
   startEvaluation: (body: { config?: string | null; name: string }, f?: Fetch) =>
     request<EvaluationJob>("/evaluations", { method: "POST", body: JSON.stringify(body) }, f),

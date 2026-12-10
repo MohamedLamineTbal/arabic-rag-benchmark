@@ -76,6 +76,9 @@ export function RunView({ runId }: { runId: string }) {
         <span>Files: {run.files.join(", ")}</span>
       </div>
       {run.metrics ? <MetricsTable metrics={run.metrics} /> : <p className="notice">This run has no metrics.json.</p>}
+      <p>
+        <Link href={`/reports?a=${encodeURIComponent(run.run_id)}`}>Compare and inspect failures in Reports</Link>
+      </p>
       <details open>
         <summary>summary.md as written</summary>
         <pre className="card" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }} dir="auto">

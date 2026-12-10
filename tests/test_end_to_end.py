@@ -81,7 +81,8 @@ def test_full_pipeline_writes_a_complete_run(tmp_path: Path) -> None:
     run_dir = evaluate(cfg, config_path, "e2e", encoder=FakeEncoder(), scorer=FakeScorer())
 
     assert {p.name for p in run_dir.iterdir()} == {
-        "run.json", "config.yaml", "metrics.json", "per_query.csv", "summary.md", "failures.md"
+        "run.json", "config.yaml", "metrics.json", "per_query.csv", "summary.md", "failures.md",
+        "failures.jsonl",
     }  # fmt: skip
     assert (run_dir / "config.yaml").read_bytes() == config_path.read_bytes()
     metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
@@ -111,6 +112,15 @@ def test_full_pipeline_writes_a_complete_run(tmp_path: Path) -> None:
     report = (run_dir / "failures.md").read_text(encoding="utf-8")
     assert "### bm25 · t1 · simple_ar" in report
     assert "normalization the article ال is not stripped" in report
+    records = [
+        json.loads(line)
+        for line in (run_dir / "failures.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    missed = sum(int(c) for c in metrics["failures"]["counts"]["bm25"]["confirmed"].values())
+    assert len([r for r in records if r["system"] == "bm25"]) == missed
+    t1 = next(r for r in records if (r["system"], r["qid"]) == ("bm25", "t1"))
+    assert t1["confirmed_cause"] == "normalization" and t1["category"] == "simple_ar"
+    assert t1["retrieved"][0]["rank"] == 1 and t1["expected"]
 
 
 def test_runs_are_never_overwritten(tmp_path: Path) -> None:

@@ -7,6 +7,7 @@ export const PAGES = [
   { href: "/", label: "Playground" },
   { href: "/lab", label: "Experiment Lab" },
   { href: "/datasets", label: "Datasets" },
+  { href: "/reports", label: "Reports" },
   { href: "/runs", label: "Runs" },
 ] as const;
 

@@ -38,8 +38,8 @@
     --bad-bg: #3d1a17;
     --warn: #f0c46b;
     --warn-bg: #3a2c0c;
-    --chart-a: #7aa7f0;
-    --chart-b: #f29a63;
+    --chart-a: #338ced;
+    --chart-b: #e76624;
     color-scheme: dark;
   }
 }
@@ -59,8 +59,8 @@
   --bad-bg: #3d1a17;
   --warn: #f0c46b;
   --warn-bg: #3a2c0c;
-  --chart-a: #7aa7f0;
-  --chart-b: #f29a63;
+  --chart-a: #338ced;
+  --chart-b: #e76624;
   color-scheme: dark;
 }
 
@@ -157,3 +157,16 @@ td.num { white-space: nowrap; }
 
 .progress { height: 8px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
 .progress > span { display: block; height: 100%; background: var(--accent); }
+
+.chart { width: 100%; max-width: 760px; height: auto; display: block; }
+.chart text { fill: var(--muted); font-size: 11px; font-family: var(--font-ui); }
+.chart .grid { stroke: var(--border); stroke-width: 1; }
+.chart .zero { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .series-a { stroke: var(--chart-a); fill: var(--chart-a); }
+.chart .series-b { stroke: var(--chart-b); fill: var(--chart-b); }
+.chart .ci { stroke-width: 2; stroke-linecap: round; }
+.chart .open { fill: var(--surface); stroke-width: 2; }
+.chart .hit-area { fill: transparent; }
+.chart .hit-area:hover { fill: var(--surface-2); }
+.legend { display: flex; gap: 1rem; font-size: 0.85rem; color: var(--text); flex-wrap: wrap; }
+.legend .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-inline-end: 4px; vertical-align: middle; }

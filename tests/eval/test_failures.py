@@ -11,12 +11,14 @@ from arag.eval.failures import (
     cause_counts,
     cause_hints,
     check_failure_causes,
+    failure_records,
     is_miss,
     load_failure_causes,
     missing_numbers,
     render_failures,
     stale_causes,
     word_coverage,
+    write_failure_records,
 )
 from arag.eval.qrels import Question
 from arag.passages import Passage
@@ -185,3 +187,34 @@ def test_report_keeps_tables_intact(text: str, shown: str) -> None:
     failure = _failure("bm25", "q1", "simple_ar", None, {"semantics": text})
     report = render_failures([failure], {"bm25": 1}, 10, [], excerpt_words=5)
     assert f"- semantics: {shown}\n" in report
+
+
+def test_failure_records_keep_every_miss_with_its_passages(tmp_path: Path) -> None:
+    expected = _p("p1", "إجازة سنوية مدتها واحد وعشرون يوما", flags=["reversed"])
+    retrieved = [_p("p9", "ساعات العمل ثماني ساعات", lang="ar")]
+    cause = FailureCause(qid="q2", system="bm25", cause="normalization", note="ال")
+    failures = [
+        Failure("dense", _q("سؤال", qid="q1"), [expected], retrieved, {}, None),
+        Failure(
+            "bm25", _q("الإجازة", qid="q2"), [expected], retrieved, {"normalization": "x"}, cause
+        ),
+    ]
+    records = failure_records(failures, excerpt_words=2)
+    assert [(r["system"], r["qid"]) for r in records] == [("bm25", "q2"), ("dense", "q1")]
+    first = records[0]
+    assert first["confirmed_cause"] == "normalization" and first["confirmed_note"] == "ال"
+    assert first["suggested_cause"] == "normalization"
+    assert first["expected"] == [
+        {
+            "passage_id": "p1", "doc_id": "d", "lang": "ar", "page_start": 1, "page_end": 1,
+            "flags": ["reversed"], "excerpt": "إجازة سنوية …",
+        }
+    ]  # fmt: skip
+    assert first["retrieved"][0]["rank"] == 1
+    assert records[1]["confirmed_cause"] == "unconfirmed"
+    assert records[1]["suggested_cause"] == NO_HINT
+
+    path = tmp_path / "failures.jsonl"
+    write_failure_records(path, failures, excerpt_words=2)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2 and "إجازة" in lines[0]

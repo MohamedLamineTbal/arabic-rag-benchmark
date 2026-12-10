@@ -40,6 +40,7 @@ from arag.api.schemas import (
     QueryRows,
     QuestionCreate,
     Questions,
+    RunComparison,
     RunDetail,
     RunSummary,
     SavedConfig,
@@ -58,6 +59,7 @@ from arag.app.logic import (
 from arag.config import Config, load_config
 from arag.datasets import Collection, DocumentUpload
 from arag.documents import Document
+from arag.eval.compare import compare, metric_values
 from arag.eval.qrels import Question, check_questions, load_questions
 from arag.eval.runner import evaluate
 from arag.ingest.pipeline import ingest_all, passages_path
@@ -390,11 +392,50 @@ class RunStore:
         if not path.is_file():
             raise NotFoundError(f"run {run_id!r} has no failure report")
         metrics = _read_json(path.parent / "metrics.json") or {}
+        records = path.parent / "failures.jsonl"
         return FailureReport(
             run_id=run_id,
             counts=metrics.get("failures"),
             failures_md=path.read_text(encoding="utf-8"),
+            failures=[
+                json.loads(line)
+                for line in records.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            if records.is_file()
+            else None,
         )
+
+    def compare(self, a: str, system_a: str, b: str, system_b: str, metric: str) -> RunComparison:
+        """Compare system_a of run a with system_b of run b (b minus a), paired by question.
+
+        Intervals use run a's seed, resamples and confidence.
+
+        Raises:
+            NotFoundError: unknown run.
+            ConflictError: run a has no seed or bootstrap settings.
+            ValueError: unknown system or metric.
+        """
+        self._dir(a)
+        self._dir(b)
+        run = _read_json(self.results_dir / a / "run.json") or {}
+        metrics = _read_json(self.results_dir / a / "metrics.json") or {}
+        seed, samples = run.get("seed"), metrics.get("bootstrap_samples")
+        confidence = metrics.get("confidence")
+        if not isinstance(seed, int) or not isinstance(samples, int) or confidence is None:
+            raise ConflictError(f"run {a!r} has no seed or bootstrap settings to compare with")
+        values = []
+        for run_id, system in ((a, system_a), (b, system_b)):
+            _, header, rows = load_run(self.results_dir, run_id)
+            records = [dict(zip(header, row, strict=True)) for row in rows]
+            values.append(metric_values(records, system, metric))
+        result = compare(values[0], values[1], samples, float(confidence), seed)
+        return RunComparison.model_validate(
+            {
+                "a": a, "system_a": system_a, "b": b, "system_b": system_b, "metric": metric,
+                "seed": seed, "samples": samples, "confidence": confidence, **result.to_dict(),
+            }
+        )  # fmt: skip
 
 
 def ingest_missing(cfg: Config) -> None:
