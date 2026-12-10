@@ -39,6 +39,10 @@ expected behaviour is to abstain.
 - The Arabic and English labor regulations may be different editions (2025 vs 2023
   uploads); check article alignment before writing cross-lingual pairs.
 - One annotator; no agreement measure yet.
+- LLM-judged answer metrics (faithfulness, correctness) depend on the judge. A person
+  labels a sample of judge decisions (`data/qrels/judge_labels.jsonl`, sampled blind by
+  `arag judge-sample`); agreement (percent and Cohen's kappa, per language) is reported
+  with every judged run. **Agreement numbers: not measured yet** (no labels written).
 - Public documents only; real internal enterprise documents (emails, tickets,
   spreadsheets) are not represented.
 

@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from arag.config import Config
+from arag.eval.agreement import judge_agreement, load_human_labels
 from arag.eval.answer_eval import (
     judge_counts,
     score_answers,
@@ -453,6 +454,9 @@ def evaluate(
     judgments: list[Judgment] | None = None
     if cfg.generation is not None and cfg.generation.judge is not None:
         settings = cfg.generation.judge
+        human_labels, problems = load_human_labels(settings.labels_path)
+        if problems:
+            raise QuestionsError(f"{settings.labels_path} is invalid:\n" + "\n".join(problems))
         judge_llm = judge if judge is not None else make_generator(settings.llm)
         judgments = Judge(settings, judge_llm, cfg.paths.cache_dir).judge_all(
             answers, {q.qid: q for q in questions}, by_id
@@ -491,6 +495,13 @@ def evaluate(
                 "served_by": sorted({j.model for j in judgments if j.model}),
                 "prompt_version": sorted({j.prompt_version for j in judgments if j.prompt_version}),
                 "decisions": judge_counts(judgments),
+                "agreement": judge_agreement(
+                    judgments,
+                    human_labels,
+                    cfg.evaluation.bootstrap_samples,
+                    cfg.evaluation.confidence,
+                    cfg.seed,
+                ),
             }
         summary["generation"] = gen_summary
     failures = collect_failures(results, labels, by_id, cfg, causes)

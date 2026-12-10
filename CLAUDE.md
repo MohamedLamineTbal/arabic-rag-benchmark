@@ -141,7 +141,8 @@ tests/             # mirrors src/; fixture PDFs in tests/fixtures/pdfs/
 ## Automation layers
 
 - **Claude Code hooks** (`.claude/settings.json`): agent guardrails only.
-  `guard.py` blocks writes to `data/raw/`, `questions.jsonl`, `results/` and secrets,
+  `guard.py` blocks writes to `data/raw/`, `questions.jsonl`, `failure_causes.jsonl`,
+  `judge_labels.jsonl`, `results/` and secrets,
   pushes to `main`, force-pushes, `--no-verify` and AI attribution in commits;
   `format.py` runs ruff on each edited Python file; `stop_check.py` runs
   `make check` before handing work back when code changed.

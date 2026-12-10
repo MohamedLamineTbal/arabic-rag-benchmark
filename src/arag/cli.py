@@ -1,19 +1,25 @@
 """Command-line entry point: `uv run arag ...`."""
 
 import importlib.util
+import json
 import logging
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
-from arag.config import Config, load_config
+from arag.config import Config, JudgeConfig, load_config
 from arag.documents import load_documents
+from arag.eval.agreement import judge_agreement, load_human_labels
 from arag.eval.failures import check_failure_causes, load_failure_causes
+from arag.eval.judge import read_judgments
+from arag.eval.judge_sample import labelling_sheet, sample_decisions
 from arag.eval.qrels import check_questions, load_questions
+from arag.eval.report import render_agreement
 from arag.eval.runner import QuestionsError, evaluate
 from arag.generate.answer import answer_text, generate_answer, load_answer_prompt
 from arag.generate.llm import GenerationError, Generator, make_generator
+from arag.generate.run import read_answers
 from arag.ingest.download import download_all
 from arag.ingest.pipeline import ingest_all, passages_path
 from arag.ingest.report import render_report
@@ -100,11 +106,16 @@ def validate_questions(config: ConfigOption) -> None:
     causes, cause_problems = load_failure_causes(cfg.paths.failure_causes_path)
     problems += [f"failure causes: {p}" for p in cause_problems]
     problems += [f"failure causes: {p}" for p in check_failure_causes(causes, questions)]
+    judge = cfg.generation.judge if cfg.generation else None
+    labels, label_problems = load_human_labels(judge.labels_path) if judge else ([], [])
+    problems += [f"judge labels: {p}" for p in label_problems]
     for problem in problems:
         typer.echo(problem)
     if problems:
         raise typer.Exit(code=1)
     typer.echo(f"{len(questions)} questions, {len(causes)} confirmed failure causes: valid")
+    if judge:
+        typer.echo(f"{len(labels)} human labels of judge decisions: valid")
 
 
 @app.command()
@@ -207,6 +218,80 @@ def evaluate_command(
         raise typer.Exit(code=1) from None
     typer.echo((run_dir / "summary.md").read_text(encoding="utf-8"))
     typer.echo(f"results -> {run_dir}")
+
+
+def _judged_run(cfg: Config, run_id: str) -> tuple[Path, JudgeConfig]:
+    judge = cfg.generation.judge if cfg.generation else None
+    if judge is None:
+        typer.echo("the config has no `generation.judge` section", err=True)
+        raise typer.Exit(code=2)
+    run_dir = cfg.paths.results_dir / run_id
+    if not (run_dir / "judgments.jsonl").is_file():
+        typer.echo(f"{run_dir} has no judgments.jsonl; run a judged evaluation first", err=True)
+        raise typer.Exit(code=1)
+    return run_dir, judge
+
+
+@app.command()
+def judge_sample(
+    config: ConfigOption,
+    run: Annotated[str, typer.Option(help="Run id of a judged evaluation.")],
+    out: Annotated[Path | None, typer.Option(help="Where to write the sheet.")] = None,
+) -> None:
+    """Write a sheet of judge decisions for a person to label (the verdicts are hidden)."""
+    cfg = _load(config)
+    run_dir, judge = _judged_run(cfg, run)
+    labels, problems = load_human_labels(judge.labels_path)
+    if problems:
+        typer.echo("fix the human labels file first:\n" + "\n".join(problems), err=True)
+        raise typer.Exit(code=1)
+    path = out or cfg.paths.processed_dir / "judge_samples" / f"{run}.jsonl"
+    if path.exists():
+        typer.echo(f"{path} exists; sheets are never overwritten, pass --out", err=True)
+        raise typer.Exit(code=1)
+    picked = sample_decisions(
+        read_judgments(run_dir / "judgments.jsonl"),
+        {label.decision_id for label in labels},
+        judge.sample_size,
+        cfg.seed,
+    )
+    questions, _ = load_questions(cfg.paths.qrels_path)
+    by_id = {p.passage_id: p for p in _passages(cfg)}
+    try:
+        rows = labelling_sheet(
+            picked, read_answers(run_dir / "answers.jsonl"), {q.qid: q for q in questions}, by_id
+        )
+    except KeyError as exc:
+        typer.echo(f"passage or question {exc} not found; re-chunked since the run?", err=True)
+        raise typer.Exit(code=1) from None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
+    )
+    typer.echo(f"{len(rows)} decisions to label -> {path}")
+    typer.echo(f"Fill in each label (true or false), then copy the rows to {judge.labels_path}.")
+
+
+@app.command(name="judge-agreement")
+def judge_agreement_command(
+    config: ConfigOption,
+    run: Annotated[str, typer.Option(help="Run id of a judged evaluation.")],
+) -> None:
+    """Print the judge's agreement with the current human labels for an earlier run."""
+    cfg = _load(config)
+    run_dir, judge = _judged_run(cfg, run)
+    labels, problems = load_human_labels(judge.labels_path)
+    if problems:
+        typer.echo("fix the human labels file first:\n" + "\n".join(problems), err=True)
+        raise typer.Exit(code=1)
+    agreement = judge_agreement(
+        read_judgments(run_dir / "judgments.jsonl"),
+        labels,
+        cfg.evaluation.bootstrap_samples,
+        cfg.evaluation.confidence,
+        cfg.seed,
+    )
+    typer.echo("\n".join(render_agreement(agreement)).strip())
 
 
 @app.command(name="app")

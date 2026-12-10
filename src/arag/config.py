@@ -251,6 +251,8 @@ class JudgeConfig(StrictModel):
 
     llm: LLMConfig
     prompt_file: Path  # versioned judge prompt, relative to the project root
+    labels_path: Path  # human labels of judge decisions, written by a person (#14)
+    sample_size: int = Field(gt=0)  # decisions per labelling sheet (`arag judge-sample`)
 
 
 class GenerationConfig(StrictModel):
@@ -408,7 +410,10 @@ def load_config(path: Path) -> Config:
         changes: dict[str, object] = {"prompt_file": root / gen.prompt_file}
         if gen.judge is not None:
             changes["judge"] = gen.judge.model_copy(
-                update={"prompt_file": root / gen.judge.prompt_file}
+                update={
+                    "prompt_file": root / gen.judge.prompt_file,
+                    "labels_path": root / gen.judge.labels_path,
+                }
             )
         update["generation"] = gen.model_copy(update=changes)
     return config.model_copy(update=update)

@@ -29,6 +29,8 @@ JUDGE = JudgeConfig(
         max_retries=0,
     ),
     prompt_file=PROJECT_ROOT / "prompts" / "judge_v1.yaml",
+    labels_path=Path("unused.jsonl"),
+    sample_size=10,
 )
 PASSAGES = {p.passage_id: p for p in corpus()}
 
