@@ -1,0 +1,36 @@
+# Web platform
+
+Next.js + TypeScript frontend over the FastAPI backend (`uv run arag serve`,
+decision 010). It holds no evaluation logic: every number comes from the API, and no
+page writes questions or relevance labels by itself.
+
+## Run it locally
+
+```bash
+make install-api && make serve      # backend on http://127.0.0.1:8000
+make web-install && make web        # frontend on http://localhost:3000
+```
+
+The browser calls this app's `/api/*`; the Next.js server forwards those requests to
+`ARAG_API_URL` (see `.env.example`), read at request time, so one build works locally
+and in Docker and the browser needs no CORS. `NEXT_PUBLIC_API_BASE` makes the browser
+call a backend directly instead.
+
+## Pages
+
+| Page | Path | What it does |
+|---|---|---|
+| Retrieval Playground | `/` | one question, several methods side by side: scores, rank changes against a reference method, extraction flags, whether the labelled evidence was retrieved; Arabic shown right to left |
+
+The playground also reads `?q=`, `?relevant=` (passage ids) and `?config=` from the URL.
+
+## Checks
+
+```bash
+npm run lint        # ESLint, no warnings allowed
+npm run typecheck   # tsc, strict
+npm test            # Vitest + Testing Library
+npm run build       # production build
+```
+
+`make web-check` runs the first three; CI runs all four.

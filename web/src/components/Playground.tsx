@@ -1,0 +1,172 @@
+"use client";
+
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { api, type ConfigInfo, type SearchResponse } from "@/lib/api";
+import { parseIds } from "@/lib/ranks";
+import { ErrorBox } from "./ErrorBox";
+import { ResultColumn } from "./ResultColumn";
+
+export interface PlaygroundProps {
+  initialQuery?: string;
+  initialRelevant?: string;
+  initialConfig?: string;
+}
+
+export function Playground({ initialQuery = "", initialRelevant = "", initialConfig }: PlaygroundProps) {
+  const [configs, setConfigs] = useState<ConfigInfo[]>([]);
+  const [configName, setConfigName] = useState<string | undefined>(initialConfig);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [reference, setReference] = useState<string>("");
+  const [query, setQuery] = useState(initialQuery);
+  const [relevantText, setRelevantText] = useState(initialRelevant);
+  const [k, setK] = useState(10);
+  const [result, setResult] = useState<SearchResponse | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api
+      .configs()
+      .then((list) => {
+        setConfigs(list);
+        const chosen = list.find((c) => c.name === initialConfig) ?? list.find((c) => c.served) ?? list[0];
+        if (chosen) {
+          setConfigName(chosen.name);
+          const ready = chosen.systems.filter((s) => s.available).map((s) => s.name);
+          setSelected(ready);
+          setReference(chosen.baseline && ready.includes(chosen.baseline) ? chosen.baseline : (ready[0] ?? ""));
+        }
+      })
+      .catch(setError);
+  }, [initialConfig]);
+
+  const config = configs.find((c) => c.name === configName);
+  const relevant = useMemo(() => parseIds(relevantText), [relevantText]);
+
+  function chooseConfig(name: string) {
+    const next = configs.find((c) => c.name === name);
+    setConfigName(name);
+    setResult(null);
+    const ready = next?.systems.filter((s) => s.available).map((s) => s.name) ?? [];
+    setSelected(ready);
+    setReference(next?.baseline && ready.includes(next.baseline) ? next.baseline : (ready[0] ?? ""));
+  }
+
+  function toggle(name: string) {
+    setSelected((cur) => (cur.includes(name) ? cur.filter((s) => s !== name) : [...cur, name]));
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!query.trim() || selected.length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(await api.search({ query: query.trim(), config: configName, systems: selected, k }));
+    } catch (err) {
+      setError(err);
+      setResult(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const shown = result ? Object.keys(result.results) : [];
+  const ref = shown.includes(reference) ? reference : (shown[0] ?? "");
+
+  return (
+    <div className="stack">
+      <form onSubmit={submit} className="stack card" aria-label="Search">
+        <label>
+          Question
+          <textarea
+            className="question-input"
+            dir="auto"
+            rows={2}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="اكتب سؤالك هنا… or type a question in English"
+          />
+        </label>
+        <div className="row">
+          <label>
+            Config
+            <select value={configName ?? ""} onChange={(e) => chooseConfig(e.target.value)}>
+              {configs.map((c) => (
+                <option key={c.name} value={c.name} disabled={!c.valid}>
+                  {c.name}
+                  {c.served ? " (served)" : ""}
+                  {!c.valid ? " (invalid)" : !c.ingested ? " (not ingested)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Passages per method
+            <input type="number" min={1} max={100} value={k} onChange={(e) => setK(Number(e.target.value))} />
+          </label>
+          <label>
+            Reference for rank changes
+            <select value={reference} onChange={(e) => setReference(e.target.value)}>
+              {selected.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {config && (
+          <fieldset>
+            <legend>Methods</legend>
+            <div className="row">
+              {config.systems.map((s) => (
+                <label key={s.name} className="row" style={{ flexDirection: "row", alignItems: "center" }}>
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(s.name)}
+                    disabled={!s.available}
+                    onChange={() => toggle(s.name)}
+                  />
+                  <span title={s.available ? s.retriever : "needs a model library that is not installed"}>
+                    {s.name} <span className="muted">({s.retriever}{s.available ? "" : ", unavailable"})</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+        {config && !config.ingested && (
+          <p className="notice">This config is not ingested yet: run `uv run arag ingest -c configs/{config.name}.yaml`.</p>
+        )}
+        <label>
+          Labelled passage ids (optional): marks whether the right evidence was retrieved
+          <input
+            className="mono"
+            value={relevantText}
+            onChange={(e) => setRelevantText(e.target.value)}
+            placeholder="e.g. jarir_board_report_2024_ar-p012-c03"
+          />
+        </label>
+        <div className="row">
+          <button className="primary" type="submit" disabled={busy || !query.trim() || selected.length === 0}>
+            {busy ? "Searching…" : "Search"}
+          </button>
+        </div>
+      </form>
+      <ErrorBox error={error} />
+      {result && (
+        <div className="columns">
+          {shown.map((system) => (
+            <ResultColumn
+              key={system}
+              system={system}
+              hits={result.results[system] ?? []}
+              reference={ref}
+              referenceHits={result.results[ref]}
+              relevant={relevant}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

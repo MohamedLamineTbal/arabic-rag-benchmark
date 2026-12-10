@@ -207,6 +207,20 @@ Requests name configs, runs and collections, never file paths. Uploaded PDFs go 
 saved as a person submits them, through the same validator as the app; the API never
 generates questions or labels, and has no route that edits or deletes them.
 
+## Web platform
+
+```bash
+make serve                      # the API, as above
+make web-install && make web    # http://localhost:3000
+```
+
+A Next.js app in [web/](web/README.md) over the HTTP API. The **Retrieval
+Playground** asks one question with several methods side by side: passages with
+scores, rank changes against a reference method, extraction flags, and whether the
+labelled evidence was retrieved. Arabic is shown right to left; light and dark mode
+follow the system or a toggle. The browser calls `/api/*` and the Next.js server
+forwards to `ARAG_API_URL`.
+
 ## Writing the questions
 
 Questions and relevance labels are written by hand. `arag search` and `arag show`
@@ -223,6 +237,7 @@ data/raw/           downloaded PDFs (not committed) and SOURCES.md
 data/qrels/         hand-written questions
 data/collections/   uploaded document collections (not committed)
 src/arag/           ingest/, normalize/, retrievers/, eval/, generate/, app/, api/, cli.py
+web/                Next.js web platform (playground) over the API
 tests/              unit tests, fixture PDFs, end-to-end test
 docs/               ingestion report, dataset card, experiment log, decisions/
 ```
@@ -233,6 +248,7 @@ docs/               ingestion report, dataset card, experiment log, decisions/
 make check      # ruff, strict mypy, fast tests (a few seconds)
 make test-all   # also slow tests that download the embedding model
 make hooks      # install pre-commit hooks
+make web-check  # web app: ESLint, tsc, Vitest
 ```
 
 Design choices are recorded in [docs/decisions](docs/decisions), and every

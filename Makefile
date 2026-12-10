@@ -1,4 +1,4 @@
-.PHONY: install install-dense install-qdrant install-app install-llm install-api app serve test test-all lint typecheck check hooks format
+.PHONY: install install-dense install-qdrant install-app install-llm install-api app serve web-install web web-check test test-all lint typecheck check hooks format
 
 install:
 	uv sync
@@ -23,6 +23,15 @@ install-api:
 
 serve:
 	uv run arag serve --config configs/default.yaml
+
+web-install:
+	cd web && npm ci
+
+web:
+	cd web && ARAG_API_URL=$${ARAG_API_URL:-http://127.0.0.1:8000} npm run dev
+
+web-check:
+	cd web && npm run lint && npm run typecheck && npm test
 
 format:
 	uv run ruff format .

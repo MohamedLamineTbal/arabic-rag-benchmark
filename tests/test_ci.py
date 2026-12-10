@@ -16,7 +16,7 @@ def _workflow() -> dict[Any, Any]:
 
 def test_workflow_jobs() -> None:
     jobs = _workflow()["jobs"]
-    assert set(jobs) == {"check", "api", "slow"}
+    assert set(jobs) == {"check", "api", "web", "slow"}
     for job in jobs.values():
         assert job["runs-on"] and job["steps"]
 
@@ -24,6 +24,14 @@ def test_workflow_jobs() -> None:
 def test_api_job_installs_the_extra_and_runs_its_tests() -> None:
     steps = " ".join(step.get("run", "") for step in _workflow()["jobs"]["api"]["steps"])
     assert "--extra api" in steps and "mypy" in steps and "tests/api" in steps
+
+
+def test_web_job_lints_types_tests_and_builds_the_app() -> None:
+    job = _workflow()["jobs"]["web"]
+    assert job["defaults"]["run"]["working-directory"] == "web"
+    steps = " ".join(step.get("run", "") for step in job["steps"])
+    for command in ("npm ci", "npm run lint", "npm run typecheck", "npm test", "npm run build"):
+        assert command in steps
 
 
 def test_manual_trigger_only_takes_the_slow_input() -> None:
