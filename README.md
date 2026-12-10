@@ -124,6 +124,24 @@ Every evaluation writes `results/<run_id>/` and never overwrites an earlier run:
 | `per_query.csv` | every question × system, with hits, ranks and extraction flags |
 | `summary.md` | readable tables |
 | `failures.md` | every miss in the top 10, with expected vs retrieved passages and cause hints |
+| `answers.jsonl` | with a `generation` section: every answer, its claims, citations and problems |
+
+## Answers with citations
+
+`configs/generation.yaml` adds a `generation` section: Claude (Anthropic API,
+[decision 015](docs/decisions/015-llm-for-answer-generation.md)) writes a short answer
+from the top five passages, as claims that each cite passage ids, or abstains when the
+passages do not contain the answer ([decision 016](docs/decisions/016-answer-prompt-and-citations.md)).
+
+```bash
+make install-llm                       # adds the anthropic SDK
+export ANTHROPIC_API_KEY=...           # read from the environment, never stored
+uv run arag ask -c configs/generation.yaml "ما مدة فترة التجربة؟"
+uv run arag evaluate -c configs/generation.yaml --name answers   # + answers.jsonl
+```
+
+Every reply is cached on disk by model and prompt hash, so repeating a run costs
+nothing and gives the same answers. The prompt is a versioned file in `prompts/`.
 
 ## Local interface
 
@@ -134,7 +152,8 @@ make app           # opens http://127.0.0.1:7860
 
 The **Search** page is for end users: one question box, and results showing only
 the document, the page and the text. It searches with the method set in the
-config's `app` section (hybrid by default).
+config's `app` section (hybrid by default). Started with a config that has a
+`generation` section, it also shows a cited answer above the passages.
 
 The **Admin** tab holds the benchmark tools: compare BM25, dense and hybrid side
 by side (with scores, languages and extraction warnings), write questions and tick
@@ -150,11 +169,12 @@ the file. See [data/qrels/README.md](data/qrels/README.md).
 ## Project structure
 
 ```
-configs/            experiment configs (default, normalization ablation)
+configs/            experiment configs (default, normalization ablation, generation)
+prompts/           versioned prompts for answer generation
 data/documents.csv  the ten source documents
 data/raw/           downloaded PDFs (not committed) and SOURCES.md
 data/qrels/         hand-written questions
-src/arag/           ingest/, normalize/, retrievers/, eval/, cli.py
+src/arag/           ingest/, normalize/, retrievers/, eval/, generate/, cli.py
 tests/              unit tests, fixture PDFs, end-to-end test
 docs/               ingestion report, dataset card, experiment log, decisions/
 ```

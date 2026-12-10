@@ -36,6 +36,9 @@ from arag.eval.qrels import (
     twin_pairs,
 )
 from arag.eval.report import render_summary
+from arag.generate.answer import Answer
+from arag.generate.llm import Generator, make_generator
+from arag.generate.run import answer_counts, generate_run_answers, write_answers
 from arag.ingest.extract import file_sha256
 from arag.ingest.pipeline import passages_path
 from arag.passages import Passage, read_passages
@@ -356,12 +359,32 @@ def write_per_query(
                 )
 
 
+def generation_summary(cfg: Config, answers: dict[str, list[Answer]]) -> dict[str, object]:
+    """Return the generation settings and answer counts per system, for metrics.json."""
+    gen = cfg.generation
+    if gen is None:
+        raise ValueError("the config has no generation section")
+    served = sorted({a.model for rows in answers.values() for a in rows})
+    versions = sorted({a.prompt_version for rows in answers.values() for a in rows})
+    return {
+        "model": gen.llm.model,
+        "served_by": served,
+        "effort": gen.llm.effort,
+        "prompt_version": versions,
+        "k": gen.k,
+        "systems": list(gen.systems),
+        "baseline": gen.systems[0],
+        "counts": {s: answer_counts(rows) for s, rows in answers.items()},
+    }
+
+
 def evaluate(
     cfg: Config,
     config_path: Path,
     name: str,
     encoder: Encoder | None = None,
     scorer: Scorer | None = None,
+    generator: Generator | None = None,
 ) -> Path:
     """Evaluate every configured system and write the run folder.
 
@@ -371,10 +394,12 @@ def evaluate(
         name: a short name for the run id.
         encoder: embedding model override (tests pass a fake).
         scorer: cross-encoder override (tests pass a fake).
+        generator: language model override (tests pass a fake); used only when the
+            config has a `generation` section.
 
     Returns:
         The run folder with run.json, config.yaml, metrics.json, per_query.csv,
-        summary.md and failures.md.
+        summary.md and failures.md, plus answers.jsonl when answers are generated.
 
     Raises:
         QuestionsError: when the questions or failure-causes file is missing or invalid.
@@ -408,6 +433,12 @@ def evaluate(
             cfg.retrieval.top_k,
             cfg.evaluation.ks,
         )
+    by_id = {p.passage_id: p for p in passages}
+    answers: dict[str, list[Answer]] = {}
+    if cfg.generation is not None:
+        ranked = {s: {r.question.qid: r.ranked for r in rows} for s, rows in results.items()}
+        llm = generator if generator is not None else make_generator(cfg.generation.llm)
+        answers = generate_run_answers(cfg, questions, ranked, by_id, llm)
 
     run_id = make_run_id(name, datetime.now())
     run_dir = create_run_dir(cfg.paths.results_dir, run_id, cfg.seed, f"evaluate {config_path}")
@@ -426,7 +457,8 @@ def evaluate(
         "passages": file_sha256(passages_file),
         "questions": file_sha256(cfg.paths.qrels_path),
     }
-    by_id = {p.passage_id: p for p in passages}
+    if cfg.generation is not None:
+        summary["generation"] = generation_summary(cfg, answers)
     failures = collect_failures(results, labels, by_id, cfg, causes)
     systems = list(results)
     stale = stale_causes(failures, causes, systems)
@@ -437,6 +469,8 @@ def evaluate(
     }
     (run_dir / "metrics.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     write_per_query(run_dir / "per_query.csv", results, by_id, labels)
+    if answers:
+        write_answers(run_dir / "answers.jsonl", answers)
     answerable = {
         s: sum(r.question.category != "no_answer" for r in rows) for s, rows in results.items()
     }

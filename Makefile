@@ -1,10 +1,13 @@
-.PHONY: install install-dense install-qdrant install-app app test test-all lint typecheck check hooks format
+.PHONY: install install-dense install-qdrant install-app install-llm app test test-all lint typecheck check hooks format
 
 install:
 	uv sync
 
 install-dense:
 	uv sync --extra dense
+
+install-llm:
+	uv sync --extra llm
 
 install-qdrant:
 	uv sync --extra dense --extra qdrant

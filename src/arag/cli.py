@@ -12,6 +12,8 @@ from arag.documents import load_documents
 from arag.eval.failures import check_failure_causes, load_failure_causes
 from arag.eval.qrels import check_questions, load_questions
 from arag.eval.runner import QuestionsError, evaluate
+from arag.generate.answer import answer_text, generate_answer, load_answer_prompt
+from arag.generate.llm import GenerationError, Generator, make_generator
 from arag.ingest.download import download_all
 from arag.ingest.pipeline import ingest_all, passages_path
 from arag.ingest.report import render_report
@@ -144,6 +146,53 @@ def show(
     typer.echo(found.model_dump_json(indent=2))
 
 
+def _ask(cfg: Config, query: str, system: str | None, generator: Generator | None = None) -> str:
+    """Return the cited answer and its sources as text."""
+    gen = cfg.generation
+    if gen is None:
+        raise GenerationError(
+            "the config has no `generation` section (see configs/generation.yaml)"
+        )
+    name = system or gen.systems[0]
+    chosen = next((s for s in cfg.evaluation.systems if s.name == name), None)
+    if chosen is None:
+        raise GenerationError(f"unknown system {name!r}")
+    passages = _passages(cfg)
+    by_id = {p.passage_id: p for p in passages}
+    retriever = build_retriever(
+        chosen, passages, cfg, shared_encoders([chosen], cfg), shared_scorer([chosen], cfg)
+    )
+    context = [by_id[h.passage_id] for h in retriever.search(query, gen.k)]
+    prompt = load_answer_prompt(gen.prompt_file)
+    llm = generator if generator is not None else make_generator(gen.llm)
+    answer = generate_answer("ask", name, query, context, prompt, gen.llm, llm, cfg.paths.cache_dir)
+    lines = [answer_text(answer, prompt), "", prompt.messages["sources"][answer.lang] + ":"]
+    for pid in answer.cited():
+        p = by_id.get(pid)
+        where = f"{p.doc_id}, pages {p.page_start}-{p.page_end}" if p else "not a given passage"
+        lines.append(f"  [{pid}] {where}")
+    lines.append(f"\n{answer.model} · prompt {answer.prompt_version} · system {name}")
+    lines += [f"problem: {x}" for x in answer.problems]
+    return "\n".join(lines)
+
+
+@app.command()
+def ask(
+    config: ConfigOption,
+    query: Annotated[str, typer.Argument(help="The question, in Arabic or English.")],
+    system: Annotated[
+        str | None, typer.Option(help="Retrieval system; default: first generation system.")
+    ] = None,
+) -> None:
+    """Answer a question from the retrieved passages, citing passage ids, or abstain."""
+    cfg = _load(config)
+    try:
+        typer.echo(_ask(cfg, query, system))
+    except (GenerationError, ValueError) as exc:
+        typer.echo(f"Cannot answer: {exc}", err=True)
+        raise typer.Exit(code=1) from None
+
+
 @app.command(name="evaluate")
 def evaluate_command(
     config: ConfigOption,
@@ -153,7 +202,7 @@ def evaluate_command(
     cfg = _load(config)
     try:
         run_dir = evaluate(cfg, config, name)
-    except (QuestionsError, FileNotFoundError) as exc:
+    except (QuestionsError, FileNotFoundError, GenerationError) as exc:
         typer.echo(f"Cannot evaluate:\n{exc}", err=True)
         raise typer.Exit(code=1) from None
     typer.echo((run_dir / "summary.md").read_text(encoding="utf-8"))

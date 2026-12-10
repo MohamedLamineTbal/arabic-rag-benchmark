@@ -56,6 +56,7 @@ uv run arag search -c configs/default.yaml --system bm25 "question"
 uv run arag show -c configs/default.yaml PASSAGE_ID
 uv run arag validate-questions -c configs/default.yaml
 uv run arag evaluate -c configs/default.yaml --name default
+uv run arag ask -c configs/generation.yaml "question"   # needs make install-llm + key
 make check
 ```
 
@@ -70,9 +71,11 @@ src/arag/
   ingest/          # download, PDF -> pages -> quality flags -> clean -> passages
   normalize/       # Arabic normalization rules and the tokenizer
   retrievers/      # bm25, dense, hybrid (one shared interface)
+  generate/        # LLM interface with disk cache, cited answers and abstention
   eval/            # questions validator, metrics, bootstrap, runner, summary
   cli.py           # single entry point: `uv run arag ...`
 configs/           # one YAML file per experiment
+prompts/           # versioned LLM prompts; change wording only in a new version
 results/<run_id>/  # run.json, config.yaml, metrics.json, per_query.csv, summary.md
 docs/              # ingestion_report.md, dataset_card.md, experiments.md, decisions/
 tests/             # mirrors src/; fixture PDFs in tests/fixtures/pdfs/

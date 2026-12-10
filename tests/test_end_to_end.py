@@ -16,9 +16,11 @@ from typer.testing import CliRunner
 from arag.cli import app
 from arag.config import Config, load_config
 from arag.eval.runner import QuestionsError, evaluate
+from arag.generate.run import read_answers
 from arag.ingest.pipeline import ingest_all
 from arag.passages import Passage
-from tests.conftest import default_config_dict, write_config
+from tests.conftest import PROJECT_ROOT, default_config_dict, write_config
+from tests.generate.helpers import FakeGenerator
 from tests.ingest.test_pipeline import install_fixture_documents
 from tests.retrievers.helpers import FakeEncoder, FakeScorer
 
@@ -221,6 +223,81 @@ def test_invalid_failure_causes_stop_the_run(tmp_path: Path) -> None:
     )
     with pytest.raises(QuestionsError, match="no_answer"):
         evaluate(cfg, config_path, "bad")
+
+
+def _generation_config(tmp_path: Path) -> Path:
+    data = yaml.safe_load(
+        _small_chunk_config(tmp_path, [{"name": "bm25", "retriever": "bm25"}]).read_text(
+            encoding="utf-8"
+        )
+    )
+    data["generation"] = yaml.safe_load(
+        (PROJECT_ROOT / "configs" / "generation.yaml").read_text(encoding="utf-8")
+    )["generation"]
+    data["generation"]["systems"] = ["bm25"]
+    data["generation"]["prompt_file"] = str(PROJECT_ROOT / "prompts" / "answer_v1.yaml")
+    return write_config(tmp_path, data)
+
+
+def test_run_with_generation_writes_cited_answers(tmp_path: Path) -> None:
+    config_path = _generation_config(tmp_path)
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    passages, _ = ingest_all(cfg)
+    _write_questions(cfg, passages)
+    fake = FakeGenerator()
+
+    run_dir = evaluate(cfg, config_path, "gen", generator=fake)
+
+    answers = read_answers(run_dir / "answers.jsonl")
+    assert [a.qid for a in answers] == ["t1", "t2", "t3", "t4", "t5"]
+    assert len(fake.requests) == 5  # no_answer questions are asked too
+    by_qid = {a.qid: a for a in answers}
+    assert by_qid["t5"].abstained
+    assert by_qid["t4"].answered
+    assert all(len(a.context) <= 5 for a in answers)  # generation.k
+    metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+    gen = metrics["generation"]
+    assert gen["model"] == "claude-opus-5-5"
+    assert gen["served_by"] == ["fake-llm-served"]
+    assert gen["prompt_version"] == ["answer-v1"]
+    assert gen["counts"]["bm25"]["questions"] == 5
+    assert "## Answers" in (run_dir / "summary.md").read_text(encoding="utf-8")
+
+    # A second run reuses every cached reply.
+    again = evaluate(cfg, config_path, "gen2", generator=fake)
+    assert len(fake.requests) == 5
+    assert all(a.cached for a in read_answers(again / "answers.jsonl"))
+
+
+def test_cli_ask_answers_with_sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config_path = _generation_config(tmp_path)
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    ingest_all(cfg)
+    fake = FakeGenerator()
+    monkeypatch.setattr("arag.cli.make_generator", lambda settings: fake)
+    runner = CliRunner()
+
+    result = runner.invoke(app, ["ask", "--config", str(config_path), "annual leave days"])
+    assert result.exit_code == 0, result.output
+    assert "fact [" in result.output
+    assert "Sources:" in result.output
+    assert "fake-llm-served · prompt answer-v1 · system bm25" in result.output
+
+    result = runner.invoke(app, ["ask", "--config", str(config_path), "سعر سهم الشركة"])
+    assert "لا تتضمن الوثائق إجابة" in result.output
+
+    result = runner.invoke(app, ["ask", "--config", str(config_path), "x", "--system", "nope"])
+    assert result.exit_code == 1
+    assert "unknown system" in result.output
+
+
+def test_cli_ask_needs_a_generation_section(tmp_path: Path) -> None:
+    config_path = _small_chunk_config(tmp_path, [{"name": "bm25", "retriever": "bm25"}])
+    result = CliRunner().invoke(app, ["ask", "--config", str(config_path), "q"])
+    assert result.exit_code == 1
+    assert "no `generation` section" in result.output
 
 
 def test_cross_lingual_gap_on_twin_pairs(tmp_path: Path) -> None:

@@ -84,7 +84,32 @@ def render_summary(summary: dict[str, Any]) -> str:
                     diff = by_metric[m]
                     lines.append(f"| {name} | {m} | {_fmt(diff)} | {_verdict(diff)} |")
     lines += _cross_lingual_lines(summary.get("cross_lingual_gap"), headline)
+    if "generation" in summary:
+        lines += _generation_lines(summary["generation"])
     return "\n".join(lines) + "\n"
+
+
+def _generation_lines(gen: dict[str, Any]) -> list[str]:
+    counts: dict[str, Any] = gen["counts"]
+    lines = [
+        "",
+        "## Answers",
+        "",
+        f"Model {gen['model']} (served by {', '.join(gen['served_by']) or 'none'}), "
+        f"effort {gen['effort']}, prompt {', '.join(gen['prompt_version'])}, "
+        f"top {gen['k']} passages of each system. Every answer is in answers.jsonl.",
+        "",
+        "| System | Questions | Answered | Abstained | With problems | Cached | "
+        "New input tokens | New output tokens |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for name, c in counts.items():
+        lines.append(
+            f"| {name} | {c['questions']} | {c['answered']} | {c['abstained']} | "
+            f"{c['with_problems']} | {c['cached']} | {c['new_input_tokens']} | "
+            f"{c['new_output_tokens']} |"
+        )
+    return lines
 
 
 _DIRECTIONS = {"ar_to_en": "ar→en", "en_to_ar": "en→ar"}
