@@ -10,16 +10,14 @@ from pathlib import Path
 from typing import Protocol
 
 import numpy as np
-import numpy.typing as npt
 
-from arag.config import DenseConfig, NormalizationConfig
+from arag.config import DenseConfig, NormalizationConfig, VectorStoreConfig
 from arag.normalize.rules import normalize
 from arag.passages import Passage
-from arag.retrievers.base import Hit, top_k_hits
+from arag.retrievers.base import Hit
+from arag.retrievers.vector_store import NumpyIndex, VectorIndex, Vectors, build_index
 
 logger = logging.getLogger(__name__)
-
-Vectors = npt.NDArray[np.float32]
 
 
 class Encoder(Protocol):
@@ -98,7 +96,10 @@ def cached_encode(encoder: Encoder, texts: list[str], batch_size: int, cache_dir
 
 
 class DenseRetriever:
-    """Exact inner-product search over normalized embeddings (cosine similarity)."""
+    """Exact inner-product search over normalized embeddings (cosine similarity).
+
+    Ranking runs in numpy unless `store` selects another backend (docs/decisions/011).
+    """
 
     def __init__(
         self,
@@ -107,8 +108,9 @@ class DenseRetriever:
         params: DenseConfig,
         norm: NormalizationConfig,
         cache_dir: Path,
+        store: VectorStoreConfig | None = None,
     ) -> None:
-        """Embed the passages, or load them from the cache.
+        """Embed the passages, or load them from the cache, and index them.
 
         Args:
             passages: the corpus.
@@ -116,17 +118,22 @@ class DenseRetriever:
             params: prefixes and batch size.
             norm: normalization applied to passages and queries.
             cache_dir: folder for cached embeddings.
+            store: where to index the vectors; None is exact numpy search.
         """
-        self._ids = [p.passage_id for p in passages]
         self._encoder = encoder
         self._params = params
         self._norm = norm
         texts = [params.passage_prefix + normalize(p.text, norm) for p in passages]
-        self._vectors = cached_encode(encoder, texts, params.batch_size, cache_dir)
+        vectors = cached_encode(encoder, texts, params.batch_size, cache_dir)
+        ids = [p.passage_id for p in passages]
+        self._index: VectorIndex = (
+            NumpyIndex(ids, vectors)
+            if store is None
+            else build_index(ids, vectors, store, embedding_cache_key(encoder.name, texts))
+        )
 
     def search(self, query: str, k: int) -> list[Hit]:
         """Return the `k` passages closest to the query, best first."""
         text = self._params.query_prefix + normalize(query, self._norm)
         vector = self._encoder.encode([text], self._params.batch_size)[0]
-        scores = (self._vectors @ vector).astype(np.float64)
-        return top_k_hits(self._ids, scores, k)
+        return self._index.search(vector, k)

@@ -72,6 +72,9 @@ flowchart LR
   embeddings cached on disk), hybrid with reciprocal rank fusion, and a multilingual
   cross-encoder that reranks the top 50 hybrid results. Models are pinned to exact
   versions.
+- **Vector store:** exact cosine search in numpy by default; Qdrant (in memory, on disk
+  or a server) as an optional backend with the same rankings
+  ([decision 011](docs/decisions/011-qdrant-vector-store.md)).
 - **Evaluation:** recall, hit, MRR and nDCG at 1/5/10, overall and per question
   category, with seeded bootstrap 95% intervals. Systems are compared with a paired
   bootstrap and only called better when the whole interval of the difference is
@@ -101,13 +104,21 @@ ingest `configs/default.yaml` first.
 The first dense run embeds all passages (about 75 s on a 4-core CPU); later runs reuse
 the cached embeddings. Without `make install-dense`, BM25 works on its own.
 
+Dense search runs in numpy unless a config sets `retrieval.vector_store.backend: qdrant`.
+Qdrant is an optional extra; search in it is always exact, so rankings do not change:
+
+```bash
+make install-qdrant    # the dense extra plus qdrant-client
+uv run arag evaluate -c configs/vector_store_qdrant.yaml --name qdrant  # same numbers as default
+```
+
 Every evaluation writes `results/<run_id>/` and never overwrites an earlier run:
 
 | File | Content |
 |---|---|
 | `run.json` | git commit, uncommitted-changes flag, library versions, seed |
 | `config.yaml` | the exact config used |
-| `metrics.json` | overall and per-category metrics with intervals, comparisons, latency |
+| `metrics.json` | overall and per-category metrics with intervals, comparisons, the cross-lingual gap on twin pairs ([decision 014](docs/decisions/014-cross-lingual-twins.md)), latency |
 | `per_query.csv` | every question × system, with hits, ranks and extraction flags |
 | `summary.md` | readable tables |
 | `failures.md` | every miss in the top 10, with expected vs retrieved passages and cause hints |
@@ -193,8 +204,10 @@ experiment, including failed ones, in [docs/experiments.md](docs/experiments.md)
 
 ## Roadmap
 
-- [ ] Hand-written question set (about 150 questions, nine categories)
-- [ ] First results: BM25 vs dense vs hybrid, normalization ablation
-- [ ] Cross-encoder reranker
-- [ ] Failure analysis by cause
-- [ ] Results website (Next.js on Vercel) and a live search demo (Hugging Face Spaces)
+The benchmark is growing into a research platform for Arabic RAG: an Experiment Lab,
+dataset management, a retrieval playground, answer generation with citations, and
+research reports. See [docs/roadmap.md](docs/roadmap.md) and the
+[GitHub issues](https://github.com/MohamedLamineTbal/arabic-rag-benchmark/issues).
+
+Next: the hand-written question set (#3), first results (#4) and a cross-encoder
+reranker (#6).
