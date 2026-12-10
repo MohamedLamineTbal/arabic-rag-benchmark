@@ -38,6 +38,7 @@ def bash(command: str) -> dict[str, object]:
         "data/raw/labor_regulations_ar.pdf",
         "data/qrels/questions.jsonl",
         "data/qrels/failure_causes.jsonl",
+        "data/qrels/judge_labels.jsonl",
         "results/20261208-101500_default/metrics.json",
         str(ROOT / "data/qrels/questions.jsonl"),
         ".env",
@@ -70,6 +71,7 @@ def test_other_paths_are_allowed(path: str) -> None:
         "rm -rf results/",
         "echo '{}' >> data/qrels/questions.jsonl",
         "sed -i 's/a/b/' data/qrels/questions.jsonl",
+        "echo '{}' >> data/qrels/judge_labels.jsonl",
         "mv results/a results/b",
     ],
 )

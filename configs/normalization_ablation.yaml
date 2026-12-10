@@ -1,4 +1,5 @@
-# Normalization ablation (research question 2): BM25 with no rule, each rule alone, and all rules.
+# Normalization ablation (research question 2): BM25 with no rule, each rule alone, and the
+# six character rules together. lam_alef and prefixes are off unless a system turns them on.
 # Everything above `evaluation` is the same as default.yaml.
 seed: 42
 
@@ -53,6 +54,8 @@ normalization:
   diacritics: true
   tatweel: true
   digits: true
+  lam_alef: false   # repair PDF-swapped lam-alef (األجر -> الأجر); see docs/decisions/013
+  prefixes: false   # strip the article and light proclitics (الإجازة -> إجازة); see 013
 
 retrieval:
   top_k: 100
@@ -66,6 +69,14 @@ retrieval:
     passage_prefix: "passage: "
     batch_size: 32
     device: cpu
+  vector_store:
+    backend: numpy         # exact cosine search in memory (decision 003); or qdrant (decision 011)
+    qdrant:                # used only when backend is qdrant; search is always exact
+      url: null            # e.g. http://localhost:6333 for a server; null = embedded local mode
+      path: null           # local mode on disk, e.g. data/processed/qdrant; null = in memory
+      collection_prefix: arag
+      upload_batch_size: 256
+      timeout_s: 60
   hybrid:
     rrf_k: 60
     members: [bm25, dense]
@@ -74,27 +85,33 @@ evaluation:
   systems:
     - name: bm25_none
       retriever: bm25
-      normalization: {alef: false, ta_marbuta: false, alef_maqsura: false, diacritics: false, tatweel: false, digits: false}
+      normalization: {alef: false, ta_marbuta: false, alef_maqsura: false, diacritics: false, tatweel: false, digits: false, lam_alef: false, prefixes: false}
     - name: bm25_only_alef
       retriever: bm25
-      normalization: {alef: true, ta_marbuta: false, alef_maqsura: false, diacritics: false, tatweel: false, digits: false}
+      normalization: {alef: true, ta_marbuta: false, alef_maqsura: false, diacritics: false, tatweel: false, digits: false, lam_alef: false, prefixes: false}
     - name: bm25_only_ta_marbuta
       retriever: bm25
-      normalization: {alef: false, ta_marbuta: true, alef_maqsura: false, diacritics: false, tatweel: false, digits: false}
+      normalization: {alef: false, ta_marbuta: true, alef_maqsura: false, diacritics: false, tatweel: false, digits: false, lam_alef: false, prefixes: false}
     - name: bm25_only_alef_maqsura
       retriever: bm25
-      normalization: {alef: false, ta_marbuta: false, alef_maqsura: true, diacritics: false, tatweel: false, digits: false}
+      normalization: {alef: false, ta_marbuta: false, alef_maqsura: true, diacritics: false, tatweel: false, digits: false, lam_alef: false, prefixes: false}
     - name: bm25_only_diacritics
       retriever: bm25
-      normalization: {alef: false, ta_marbuta: false, alef_maqsura: false, diacritics: true, tatweel: false, digits: false}
+      normalization: {alef: false, ta_marbuta: false, alef_maqsura: false, diacritics: true, tatweel: false, digits: false, lam_alef: false, prefixes: false}
     - name: bm25_only_tatweel
       retriever: bm25
-      normalization: {alef: false, ta_marbuta: false, alef_maqsura: false, diacritics: false, tatweel: true, digits: false}
+      normalization: {alef: false, ta_marbuta: false, alef_maqsura: false, diacritics: false, tatweel: true, digits: false, lam_alef: false, prefixes: false}
     - name: bm25_only_digits
       retriever: bm25
-      normalization: {alef: false, ta_marbuta: false, alef_maqsura: false, diacritics: false, tatweel: false, digits: true}
+      normalization: {alef: false, ta_marbuta: false, alef_maqsura: false, diacritics: false, tatweel: false, digits: true, lam_alef: false, prefixes: false}
+    - name: bm25_only_lam_alef   # repair of the PDF lam-alef swap (docs/decisions/013)
+      retriever: bm25
+      normalization: {alef: false, ta_marbuta: false, alef_maqsura: false, diacritics: false, tatweel: false, digits: false, lam_alef: true, prefixes: false}
+    - name: bm25_only_prefixes   # strip the article and light proclitics (docs/decisions/013)
+      retriever: bm25
+      normalization: {alef: false, ta_marbuta: false, alef_maqsura: false, diacritics: false, tatweel: false, digits: false, lam_alef: false, prefixes: true}
     - name: bm25_all
-      retriever: bm25   # global normalization: every rule on
+      retriever: bm25   # global normalization: the six character rules on, lam_alef and prefixes off
   baseline: bm25_none
   ks: [1, 5, 10]
   bootstrap_samples: 1000
