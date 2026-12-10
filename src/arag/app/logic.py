@@ -15,6 +15,9 @@ from pathlib import Path
 from arag.config import Config, SystemConfig
 from arag.documents import load_documents
 from arag.eval.qrels import CATEGORIES, Question, check_questions, load_questions
+from arag.generate.answer import Answer, generate_answer, load_answer_prompt
+from arag.generate.llm import Generator, make_generator
+from arag.generate.prompts import PromptFile
 from arag.ingest.pipeline import passages_path
 from arag.passages import Passage, read_passages
 from arag.retrievers.base import Retriever
@@ -76,7 +79,11 @@ class SearchService:
     """Builds each configured system once, on first use, and searches with it."""
 
     def __init__(
-        self, cfg: Config, encoder: Encoder | None = None, scorer: Scorer | None = None
+        self,
+        cfg: Config,
+        encoder: Encoder | None = None,
+        scorer: Scorer | None = None,
+        generator: Generator | None = None,
     ) -> None:
         """Load the passages; retrievers are built when first searched.
 
@@ -84,6 +91,7 @@ class SearchService:
             cfg: the experiment config.
             encoder: embedding model override (tests pass a fake).
             scorer: cross-encoder override (tests pass a fake).
+            generator: language model override (tests pass a fake).
 
         Raises:
             FileNotFoundError: when ingestion has not been run.
@@ -101,6 +109,9 @@ class SearchService:
         self._encoders: dict[str, Encoder] = {}
         self._scorer = scorer
         self._retrievers: dict[str, Retriever] = {}
+        self._generator = generator
+        gen = cfg.generation
+        self.prompt: PromptFile | None = load_answer_prompt(gen.prompt_file) if gen else None
 
     def systems(self) -> list[str]:
         """Return the names of the systems that can run here."""
@@ -151,6 +162,38 @@ class SearchService:
             ]
             for name in systems
         }
+
+    def answer(self, query: str, system: str) -> tuple[Answer | None, list[ResultRow]]:
+        """Answer from the system's top passages, when the config has a generation section.
+
+        Args:
+            query: the question.
+            system: the system whose passages are given to the model.
+
+        Returns:
+            The answer (None without generation or for an empty query), and the
+            passages it was written from.
+
+        Raises:
+            GenerationError: when the reply is not cached and the model cannot be called.
+        """
+        gen = self.cfg.generation
+        if gen is None or self.prompt is None or not query.strip():
+            return None, []
+        rows = self.search(query, [system], gen.k)[system]
+        if self._generator is None:
+            self._generator = make_generator(gen.llm)
+        answer = generate_answer(
+            "app",
+            system,
+            query,
+            [r.passage for r in rows],
+            self.prompt,
+            gen.llm,
+            self._generator,
+            self.cfg.paths.cache_dir,
+        )
+        return answer, rows
 
 
 def suggest_qid(questions_path: Path) -> str:

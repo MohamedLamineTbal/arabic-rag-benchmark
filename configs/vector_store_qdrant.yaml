@@ -52,6 +52,8 @@ normalization:
   diacritics: true
   tatweel: true
   digits: true
+  lam_alef: false   # repair PDF-swapped lam-alef (األجر -> الأجر); see docs/decisions/013
+  prefixes: false   # strip the article and light proclitics (الإجازة -> إجازة); see 013
 
 retrieval:
   top_k: 100

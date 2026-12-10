@@ -84,7 +84,142 @@ def render_summary(summary: dict[str, Any]) -> str:
                     diff = by_metric[m]
                     lines.append(f"| {name} | {m} | {_fmt(diff)} | {_verdict(diff)} |")
     lines += _cross_lingual_lines(summary.get("cross_lingual_gap"), headline)
+    if "generation" in summary:
+        lines += _generation_lines(summary["generation"])
     return "\n".join(lines) + "\n"
+
+
+def _generation_lines(gen: dict[str, Any]) -> list[str]:
+    counts: dict[str, Any] = gen["counts"]
+    lines = [
+        "",
+        "## Answers",
+        "",
+        f"Model {gen['model']} (served by {', '.join(gen['served_by']) or 'none'}), "
+        f"effort {gen['effort']}, prompt {', '.join(gen['prompt_version'])}, "
+        f"top {gen['k']} passages of each system. Every answer is in answers.jsonl.",
+        "",
+        "| System | Questions | Answered | Abstained | With problems | Cached | "
+        "New input tokens | New output tokens |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for name, c in counts.items():
+        lines.append(
+            f"| {name} | {c['questions']} | {c['answered']} | {c['abstained']} | "
+            f"{c['with_problems']} | {c['cached']} | {c['new_input_tokens']} | "
+            f"{c['new_output_tokens']} |"
+        )
+    if "quality" in gen:
+        lines += _quality_lines(gen["quality"], gen.get("judge"))
+    return lines
+
+
+QUALITY_NOTES = {
+    "abstention_accuracy": "abstains on no_answer, answers the rest",
+    "citation_precision": "cited passages that are labelled (answered questions with citations)",
+    "citation_recall": "labelled passages cited (answerable questions; 0 when not answered)",
+    "faithfulness": "claims supported by their cited passages (LLM judge)",
+    "correctness": "agrees with the human reference answer (LLM judge; questions with one)",
+}
+
+
+def _quality_lines(quality: dict[str, Any], judge: dict[str, Any] | None) -> list[str]:
+    systems: dict[str, Any] = quality["systems"]
+    names = list(systems)
+    metrics: list[str] = quality["metrics"]
+    lines = [
+        "",
+        "## Answer quality",
+        "",
+        "Means with bootstrap intervals; `n` is the number of questions a metric applies to.",
+        "",
+        "| Metric | What it measures | " + " | ".join(names) + " |",
+        "|---|---|" + "---|" * len(names),
+    ]
+    for m in metrics:
+        cells = " | ".join(_fmt_n(systems[n]["overall"][m]) for n in names)
+        lines.append(f"| {m} | {QUALITY_NOTES.get(m, '')} | {cells} |")
+    if judge is not None:
+        decisions = ", ".join(
+            f"{metric}: {c['judge']} by the judge, {c['rule']} by rule, "
+            f"{c['unreadable']} unreadable, {c['new_calls']} new calls"
+            for metric, c in judge["decisions"].items()
+        )
+        lines += [
+            "",
+            f"Judge {judge['model']} (served by {', '.join(judge['served_by']) or 'none'}), "
+            f"prompt {', '.join(judge['prompt_version']) or 'none'}. "
+            f"Decisions: {decisions or 'none'}. Every decision is in judgments.jsonl.",
+        ]
+        if "agreement" in judge:
+            lines += render_agreement(judge["agreement"])
+    for name in names:
+        lines += [
+            "",
+            f"### {name} per category",
+            "",
+            "| Category | " + " | ".join(metrics) + " |",
+            "|---|" + "---|" * len(metrics),
+        ]
+        for cat, by_metric in systems[name]["per_category"].items():
+            lines.append(f"| {cat} | " + " | ".join(_fmt_n(by_metric[m]) for m in metrics) + " |")
+    comparisons: dict[str, Any] = quality["comparisons_vs_baseline"]
+    if comparisons:
+        lines += [
+            "",
+            f"### Answers compared with {quality['baseline']} (paired bootstrap)",
+            "",
+            "Pairs are the questions where the metric applies to both systems.",
+            "",
+            "| System | Metric | Difference | Verdict |",
+            "|---|---|---|---|",
+        ]
+        for name, by_metric in comparisons.items():
+            for m in metrics:
+                diff = by_metric[m]
+                lines.append(f"| {name} | {m} | {_fmt_n(diff)} | {_verdict(diff)} |")
+    return lines
+
+
+def _fmt_n(interval: dict[str, Any]) -> str:
+    if interval["n"] == 0:
+        return "n/a"
+    return f"{_fmt(interval)} n={interval['n']}"
+
+
+def render_agreement(agreement: dict[str, Any]) -> list[str]:
+    """Return Markdown lines for the judge's agreement with human labels."""
+    lines = [
+        "",
+        "### Judge agreement with human labels",
+        "",
+        f"{agreement['labels']} human labels, {agreement['labels_not_in_run']} of them for "
+        "decisions not in this run. Percent agreement and Cohen's kappa with bootstrap "
+        "intervals, over judge decisions a person labelled. Judged metrics are only as "
+        "trustworthy as this agreement.",
+        "",
+        "| Metric | Language | Judge decisions | Labelled | Judge true | Human true | "
+        "Agreement | Kappa |",
+        "|---|---|---:|---:|---:|---:|---|---|",
+    ]
+    for metric, by in agreement["metrics"].items():
+        rows = [("all", by["overall"]), *by["per_language"].items()]
+        for lang, stats in rows:
+            judged = by["judged"] if lang == "all" else ""
+            lines.append(
+                f"| {metric} | {lang} | {judged} | {stats['n']} | {stats['judge_true']} | "
+                f"{stats['human_true']} | {_fmt_n(stats['percent_agreement'])} | "
+                f"{_fmt_kappa(stats['kappa'])} |"
+            )
+    return lines
+
+
+def _fmt_kappa(interval: dict[str, Any]) -> str:
+    if interval["n"] == 0:
+        return "n/a"
+    if interval["mean"] != interval["mean"]:  # NaN: every verdict was the same
+        return "undefined (one verdict only)"
+    return _fmt(interval)
 
 
 _DIRECTIONS = {"ar_to_en": "ar→en", "en_to_ar": "en→ar"}

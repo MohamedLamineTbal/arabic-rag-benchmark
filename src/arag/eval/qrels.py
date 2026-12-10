@@ -38,6 +38,7 @@ class Question(BaseModel):
     category: Category
     relevant: list[str]
     notes: str = ""
+    answer: str | None = None  # optional short reference answer, written by a person
     pair: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]+$")
 
 
@@ -68,6 +69,7 @@ def check_questions(questions: list[Question], passage_ids: set[str]) -> list[st
 
     Checks: unique ids; `no_answer` questions have no relevant passages and every
     other question has at least one; labels name existing passages, without repeats;
+    a reference answer, when given, is not blank and belongs to an answerable question;
     twin pairs are well formed (see `check_pairs`).
 
     Args:
@@ -89,6 +91,10 @@ def check_questions(questions: list[Question], passage_ids: set[str]) -> list[st
             problems.append(f"{q.qid}: no relevant passages (use category no_answer)")
         if len(set(q.relevant)) != len(q.relevant):
             problems.append(f"{q.qid}: a relevant passage is listed twice")
+        if q.answer is not None and not q.answer.strip():
+            problems.append(f"{q.qid}: blank reference answer (leave the field out instead)")
+        if q.answer is not None and q.category == "no_answer":
+            problems.append(f"{q.qid}: no_answer question has a reference answer")
         unknown = sorted(set(q.relevant) - passage_ids)
         if unknown:
             problems.append(f"{q.qid}: unknown passage ids {unknown} (re-chunked?)")
