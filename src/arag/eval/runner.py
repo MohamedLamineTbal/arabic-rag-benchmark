@@ -12,7 +12,15 @@ from pathlib import Path
 import numpy as np
 
 from arag.config import Config
+from arag.eval.agreement import judge_agreement, load_human_labels
+from arag.eval.answer_eval import (
+    judge_counts,
+    score_answers,
+    summarize_answer_scores,
+    write_answer_scores,
+)
 from arag.eval.bootstrap import Interval, bootstrap_mean, excludes_zero, paired_bootstrap_diff
+from arag.eval.crosslingual import cross_lingual_gaps
 from arag.eval.failures import (
     Failure,
     FailureCause,
@@ -24,10 +32,21 @@ from arag.eval.failures import (
     render_failures,
     stale_causes,
 )
+from arag.eval.judge import Judge, Judgment, write_judgments
 from arag.eval.labels import map_relevance
 from arag.eval.metrics import Relevant, as_groups, first_relevant_rank, query_metrics
-from arag.eval.qrels import CATEGORIES, Question, check_questions, load_questions
+from arag.eval.qrels import (
+    CATEGORIES,
+    CROSS_LINGUAL,
+    Question,
+    check_questions,
+    load_questions,
+    twin_pairs,
+)
 from arag.eval.report import render_summary
+from arag.generate.answer import Answer
+from arag.generate.llm import Generator, make_generator
+from arag.generate.run import answer_counts, generate_run_answers, write_answers
 from arag.ingest.extract import file_sha256
 from arag.ingest.pipeline import passages_path
 from arag.passages import Passage, read_passages
@@ -205,7 +224,7 @@ def _interval_dict(interval: Interval) -> dict[str, float | int]:
 
 
 def summarize(results: dict[str, list[QueryResult]], cfg: Config) -> dict[str, object]:
-    """Aggregate per-query results into intervals per system, category and comparison.
+    """Aggregate per-query results into intervals per system, category, comparison and pair.
 
     Every interval uses a generator freshly seeded from the config, so a number
     does not change when systems are added or reordered.
@@ -266,6 +285,27 @@ def summarize(results: dict[str, list[QueryResult]], cfg: Config) -> dict[str, o
         comparisons[name] = by_metric
 
     questions = next(iter(results.values()))
+    pairs = twin_pairs([r.question for r in questions])
+    paired = {qid for direction in pairs.values() for pair in direction for qid in pair}
+    cross_lingual_gap = {
+        "pairs": {d: len(p) for d, p in pairs.items()},
+        "unpaired": {
+            d: sum(
+                1 for r in questions if r.question.category == d and r.question.qid not in paired
+            )
+            for d in CROSS_LINGUAL
+        },
+        "systems": {
+            name: cross_lingual_gaps(
+                {r.question.qid: r.metrics for r in rows if r.metrics},
+                pairs,
+                ev.bootstrap_samples,
+                ev.confidence,
+                cfg.seed,
+            )
+            for name, rows in results.items()
+        },
+    }
     return {
         "n_questions": len(questions),
         "n_answerable": sum(1 for r in questions if r.question.relevant),
@@ -278,6 +318,7 @@ def summarize(results: dict[str, list[QueryResult]], cfg: Config) -> dict[str, o
         "bootstrap_samples": ev.bootstrap_samples,
         "systems": systems,
         "comparisons_vs_baseline": comparisons,
+        "cross_lingual_gap": cross_lingual_gap,
     }
 
 
@@ -326,12 +367,33 @@ def write_per_query(
                 )
 
 
+def generation_summary(cfg: Config, answers: dict[str, list[Answer]]) -> dict[str, object]:
+    """Return the generation settings and answer counts per system, for metrics.json."""
+    gen = cfg.generation
+    if gen is None:
+        raise ValueError("the config has no generation section")
+    served = sorted({a.model for rows in answers.values() for a in rows})
+    versions = sorted({a.prompt_version for rows in answers.values() for a in rows})
+    return {
+        "model": gen.llm.model,
+        "served_by": served,
+        "effort": gen.llm.effort,
+        "prompt_version": versions,
+        "k": gen.k,
+        "systems": list(gen.systems),
+        "baseline": gen.systems[0],
+        "counts": {s: answer_counts(rows) for s, rows in answers.items()},
+    }
+
+
 def evaluate(
     cfg: Config,
     config_path: Path,
     name: str,
     encoder: Encoder | None = None,
     scorer: Scorer | None = None,
+    generator: Generator | None = None,
+    judge: Generator | None = None,
 ) -> Path:
     """Evaluate every configured system and write the run folder.
 
@@ -341,10 +403,15 @@ def evaluate(
         name: a short name for the run id.
         encoder: embedding model override (tests pass a fake).
         scorer: cross-encoder override (tests pass a fake).
+        generator: language model override (tests pass a fake); used only when the
+            config has a `generation` section.
+        judge: judge model override (tests pass a fake); used only when the config
+            has a `generation.judge` section.
 
     Returns:
         The run folder with run.json, config.yaml, metrics.json, per_query.csv,
-        summary.md and failures.md.
+        summary.md and failures.md; with generation also answers.jsonl and
+        answer_scores.csv, and judgments.jsonl when a judge is configured.
 
     Raises:
         QuestionsError: when the questions or failure-causes file is missing or invalid.
@@ -378,6 +445,22 @@ def evaluate(
             cfg.retrieval.top_k,
             cfg.evaluation.ks,
         )
+    by_id = {p.passage_id: p for p in passages}
+    answers: dict[str, list[Answer]] = {}
+    if cfg.generation is not None:
+        ranked = {s: {r.question.qid: r.ranked for r in rows} for s, rows in results.items()}
+        llm = generator if generator is not None else make_generator(cfg.generation.llm)
+        answers = generate_run_answers(cfg, questions, ranked, by_id, llm)
+    judgments: list[Judgment] | None = None
+    if cfg.generation is not None and cfg.generation.judge is not None:
+        settings = cfg.generation.judge
+        human_labels, problems = load_human_labels(settings.labels_path)
+        if problems:
+            raise QuestionsError(f"{settings.labels_path} is invalid:\n" + "\n".join(problems))
+        judge_llm = judge if judge is not None else make_generator(settings.llm)
+        judgments = Judge(settings, judge_llm, cfg.paths.cache_dir).judge_all(
+            answers, {q.qid: q for q in questions}, by_id
+        )
 
     run_id = make_run_id(name, datetime.now())
     run_dir = create_run_dir(cfg.paths.results_dir, run_id, cfg.seed, f"evaluate {config_path}")
@@ -396,7 +479,31 @@ def evaluate(
         "passages": file_sha256(passages_file),
         "questions": file_sha256(cfg.paths.qrels_path),
     }
-    by_id = {p.passage_id: p for p in passages}
+    if cfg.generation is not None:
+        gen_summary = generation_summary(cfg, answers)
+        scores = score_answers(answers, {q.qid: q for q in questions}, labels.relevance, judgments)
+        gen_summary["quality"] = summarize_answer_scores(
+            scores,
+            cfg.generation.systems[0],
+            cfg.evaluation.bootstrap_samples,
+            cfg.evaluation.confidence,
+            cfg.seed,
+        )
+        if judgments is not None and cfg.generation.judge is not None:
+            gen_summary["judge"] = {
+                "model": cfg.generation.judge.llm.model,
+                "served_by": sorted({j.model for j in judgments if j.model}),
+                "prompt_version": sorted({j.prompt_version for j in judgments if j.prompt_version}),
+                "decisions": judge_counts(judgments),
+                "agreement": judge_agreement(
+                    judgments,
+                    human_labels,
+                    cfg.evaluation.bootstrap_samples,
+                    cfg.evaluation.confidence,
+                    cfg.seed,
+                ),
+            }
+        summary["generation"] = gen_summary
     failures = collect_failures(results, labels, by_id, cfg, causes)
     systems = list(results)
     stale = stale_causes(failures, causes, systems)
@@ -407,6 +514,11 @@ def evaluate(
     }
     (run_dir / "metrics.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     write_per_query(run_dir / "per_query.csv", results, by_id, labels)
+    if answers:
+        write_answers(run_dir / "answers.jsonl", answers)
+        write_answer_scores(run_dir / "answer_scores.csv", scores)
+    if judgments is not None:
+        write_judgments(run_dir / "judgments.jsonl", judgments)
     answerable = {
         s: sum(r.question.category != "no_answer" for r in rows) for s, rows in results.items()
     }

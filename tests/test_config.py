@@ -1,6 +1,8 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from arag.config import Config, SystemConfig, find_project_root, load_config
@@ -119,3 +121,93 @@ def test_label_overlap_must_be_a_share() -> None:
     data["evaluation"]["labels"] = {"chunking": dict(data["chunking"]), "min_overlap": 1.5}
     with pytest.raises(ValidationError, match="min_overlap"):
         Config.model_validate(data)
+
+
+def _with_generation(**changes: object) -> dict[str, Any]:
+    data = default_config_dict()
+    generation = yaml.safe_load(
+        (DEFAULT_CONFIG.parent / "generation.yaml").read_text(encoding="utf-8")
+    )["generation"]
+    generation.update(changes)
+    data["generation"] = generation
+    return data
+
+
+def test_generation_section_is_optional_and_resolves_the_prompt(tmp_path: Path) -> None:
+    assert load_config(DEFAULT_CONFIG).generation is None
+    config = load_config(write_config(tmp_path, _with_generation()))
+    assert config.generation is not None
+    assert config.generation.prompt_file == tmp_path / "prompts" / "answer_v1.yaml"
+    assert config.generation.judge is not None
+    assert config.generation.judge.prompt_file == tmp_path / "prompts" / "judge_v1.yaml"
+    assert config.generation.judge.labels_path == tmp_path / "data" / "qrels" / "judge_labels.jsonl"
+
+
+def test_judge_is_optional(tmp_path: Path) -> None:
+    config = load_config(write_config(tmp_path, _with_generation(judge=None)))
+    assert config.generation is not None
+    assert config.generation.judge is None
+
+
+def test_generation_prompt_path_may_be_absolute(tmp_path: Path) -> None:
+    config = load_config(write_config(tmp_path, _with_generation(prompt_file="/abs/p.yaml")))
+    assert config.generation is not None
+    assert config.generation.prompt_file == Path("/abs/p.yaml")
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"systems": ["nope"]}, "not among the systems"),
+        ({"systems": ["bm25", "bm25"]}, "unique"),
+        ({"k": 1000}, "generation.k"),
+    ],
+)
+def test_generation_settings_are_checked(
+    tmp_path: Path, changes: dict[str, object], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        load_config(write_config(tmp_path, _with_generation(**changes)))
+
+
+def test_generation_has_no_temperature(tmp_path: Path) -> None:
+    data = _with_generation()
+    data["generation"]["llm"]["temperature"] = 0.0
+    with pytest.raises(ValidationError, match="temperature"):
+        load_config(write_config(tmp_path, data))
+
+
+def test_shipped_configs_search_with_exact_numpy() -> None:
+    cfg = Config.model_validate(default_config_dict())
+    assert cfg.retrieval.vector_store.backend == "numpy"
+
+
+def test_qdrant_backend_needs_its_section() -> None:
+    data = default_config_dict()
+    data["retrieval"]["vector_store"] = {"backend": "qdrant"}
+    with pytest.raises(ValidationError, match=r"vector_store\.qdrant is missing"):
+        Config.model_validate(data)
+
+
+def test_qdrant_takes_a_url_or_a_path_not_both() -> None:
+    data = default_config_dict()
+    qdrant = data["retrieval"]["vector_store"]["qdrant"]
+    qdrant.update({"url": "http://localhost:6333", "path": "data/processed/qdrant"})
+    with pytest.raises(ValidationError, match="not both"):
+        Config.model_validate(data)
+
+
+def test_relative_qdrant_path_resolves_against_project_root(tmp_path: Path) -> None:
+    data = default_config_dict()
+    data["retrieval"]["vector_store"]["qdrant"]["path"] = "data/processed/qdrant"
+    qdrant = load_config(write_config(tmp_path, data)).retrieval.vector_store.qdrant
+    assert qdrant is not None
+    assert qdrant.path == tmp_path / "data" / "processed" / "qdrant"
+
+
+def test_absolute_qdrant_path_is_kept(tmp_path: Path) -> None:
+    data = default_config_dict()
+    data["retrieval"]["vector_store"]["qdrant"]["path"] = str(tmp_path / "store")
+    qdrant = load_config(write_config(tmp_path, data)).retrieval.vector_store.qdrant
+    assert qdrant is not None
+    assert qdrant.path == tmp_path / "store"
