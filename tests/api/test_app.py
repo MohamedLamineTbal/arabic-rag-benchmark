@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from arag.api.app import create_app
 from arag.config import load_config
 from tests.api.helpers import fake_runner, make_project
+from tests.generate.helpers import FakeGenerator
 from tests.retrievers.helpers import FakeEncoder, FakeScorer
 
 
@@ -37,6 +38,7 @@ def test_health_and_docs(client: TestClient) -> None:
         "/configs",
         "/configs/{name}",
         "/search",
+        "/ask",
         "/runs",
         "/runs/{run_id}",
         "/runs/{run_id}/queries",
@@ -57,6 +59,7 @@ def test_write_routes(client: TestClient) -> None:
     }
     assert writes - question_writes == {
         "/search",
+        "/ask",
         "/evaluations",
         "/collections",
         "/collections/{collection_id}/documents",
@@ -180,3 +183,28 @@ def test_save_a_config_from_the_lab_then_evaluate_it(client: TestClient, served:
 
 def test_config_detail_unknown(client: TestClient) -> None:
     assert client.get("/configs/nope").status_code == 404
+
+
+def test_ask(tmp_path: Path) -> None:
+    served = make_project(tmp_path, generation=True)
+    app = create_app(served, FakeEncoder(), FakeScorer(), fake_runner(), FakeGenerator())
+    client = TestClient(app)
+    body = client.post("/ask", json={"query": "annual leave days", "system": "bm25"}).json()
+    assert body["system"] == "bm25"
+    assert body["answer"]["abstained"] is False
+    assert body["answer"]["claims"][0]["citations"] == ["p3"]
+    assert body["answer"]["context"] == [h["passage"]["passage_id"] for h in body["passages"]]
+    assert client.post("/ask", json={"query": "x", "system": "nope"}).status_code == 422
+    assert client.post("/ask", json={"query": ""}).status_code == 422
+
+
+def test_ask_needs_a_generation_section(client: TestClient) -> None:
+    assert client.post("/ask", json={"query": "annual leave"}).status_code == 409
+
+
+def test_ask_without_key_or_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    served = make_project(tmp_path, generation=True)
+    client = TestClient(create_app(served, FakeEncoder(), FakeScorer()))
+    response = client.post("/ask", json={"query": "annual leave days", "system": "bm25"})
+    assert response.status_code == 503 and response.json()["detail"]

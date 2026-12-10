@@ -194,6 +194,7 @@ section.
 | `GET /health` | status, version, served config |
 | `GET /configs` | the configs next to the served one, their systems, ingested or not |
 | `POST /search` | passages per system, with text, pages, language, flags and scores |
+| `POST /ask` | a cited answer or an abstention from one system's passages, as the model wrote it; needs a `generation` section (409 without it, 503 when the reply is not cached and no key is set) |
 | `GET /runs`, `/runs/{id}` | finished runs; a run's files exactly as written |
 | `GET /runs/{id}/queries`, `/runs/{id}/failures` | per-query rows, failure report (Markdown and records) |
 | `GET /compare` | paired bootstrap difference of two systems from one run or two, overall and per category |

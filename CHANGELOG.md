@@ -50,7 +50,10 @@ All notable changes. Dates are when a step is merged into `main`.
   failure reports and background evaluations, one at a time (#15).
 - FastAPI, uvicorn and httpx2 are an optional `api` extra (`make install-api`); the
   config's new `api` section sets host, port, CORS origins and default results
-  (decision 010). `/ask` follows with cited answers (#12).
+  (decision 010).
+- `POST /ask`: a cited answer or an abstention from one system's passages, through the
+  same answer code as `arag ask`, returned as the model wrote it with the passages it
+  read (#15).
 
 ## Unreleased: judge agreement tooling
 

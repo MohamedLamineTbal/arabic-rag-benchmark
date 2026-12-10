@@ -14,6 +14,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from arag.api.schemas import (
+    AskRequest,
+    AskResponse,
     CollectionCreate,
     CollectionDetail,
     ConfigDetail,
@@ -55,6 +57,7 @@ from arag.datasets import Collection
 from arag.documents import Document
 from arag.eval.qrels import Question
 from arag.eval.runner import evaluate
+from arag.generate.llm import GenerationError, Generator
 from arag.retrievers.dense import Encoder
 from arag.retrievers.rerank import Scorer
 
@@ -65,7 +68,12 @@ DESCRIPTION = (
     "Questions are only saved as a person submits them, through the same validator as "
     "the app; the API never generates questions or labels."
 )
-ERRORS = {NotFoundError: 404, ConflictError: 409, ValueError: 422}  # subclasses included
+ERRORS: dict[type[Exception], int] = {
+    NotFoundError: 404,
+    ConflictError: 409,
+    ValueError: 422,
+    GenerationError: 503,  # no cached reply and the model cannot be called
+}  # subclasses included
 
 
 def _error_handler(status: int) -> Callable[[Request, Exception], JSONResponse]:
@@ -93,6 +101,9 @@ def add_routes(app: FastAPI, state: ApiState) -> None:
 
     def search(body: SearchRequest) -> SearchResponse:
         return state.search.search(body.query, body.config, body.systems, body.k)
+
+    def ask(body: AskRequest) -> AskResponse:
+        return state.search.ask(body.query, body.config, body.system)
 
     def runs() -> list[RunSummary]:
         return state.runs.list_all()
@@ -126,6 +137,7 @@ def add_routes(app: FastAPI, state: ApiState) -> None:
         ("/configs/{name}", config_detail, "GET", "configs", "What the lab may change"),
         ("/configs", save_config, "POST", "configs", "Save a new config from a base"),
         ("/search", search, "POST", "search", "Passages per system for a question"),
+        ("/ask", ask, "POST", "search", "Cited answer or abstention for a question"),
         ("/runs", runs, "GET", "runs", "Finished runs, newest first"),
         ("/runs/{run_id}", run, "GET", "runs", "A run's files as written"),
         ("/runs/{run_id}/queries", run_queries, "GET", "runs", "Per-query rows"),
@@ -215,6 +227,7 @@ def create_app(
     encoder: Encoder | None = None,
     scorer: Scorer | None = None,
     runner: Runner = evaluate,
+    generator: Generator | None = None,
 ) -> FastAPI:
     """Build the API for a config that has an `api` section.
 
@@ -223,11 +236,12 @@ def create_app(
         encoder: embedding model override (tests pass a fake).
         scorer: cross-encoder override (tests pass a fake).
         runner: evaluation function (tests pass one with fakes).
+        generator: language model override for `/ask` (tests pass a fake).
 
     Raises:
         ValueError: when the config is invalid or has no `api` section.
     """
-    state = build_state(config_path, encoder, scorer, runner)
+    state = build_state(config_path, encoder, scorer, runner, generator)
     api = state.served.api
     assert api is not None  # checked by build_state
     app = FastAPI(

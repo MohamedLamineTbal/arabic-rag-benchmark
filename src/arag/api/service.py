@@ -24,6 +24,7 @@ from arag import datasets
 from arag.api.drafts import apply_draft, describe_detail, labels_chunking, render_yaml
 from arag.api.schemas import (
     NAME_PATTERN,
+    AskResponse,
     CollectionDetail,
     ConfigDetail,
     ConfigDraft,
@@ -48,6 +49,7 @@ from arag.api.schemas import (
     SystemInfo,
 )
 from arag.app.logic import (
+    ResultRow,
     SearchService,
     category_counts,
     list_runs,
@@ -62,6 +64,7 @@ from arag.documents import Document
 from arag.eval.compare import compare, metric_values
 from arag.eval.qrels import Question, check_questions, load_questions
 from arag.eval.runner import evaluate
+from arag.generate.llm import Generator
 from arag.ingest.pipeline import ingest_all, passages_path
 from arag.passages import read_passages
 from arag.retrievers.dense import Encoder
@@ -224,6 +227,11 @@ class _CachedService:
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
+def _hit(row: ResultRow, titles: dict[str, str]) -> Hit:
+    passage = PassageOut(**row.passage.model_dump(), title=titles.get(row.passage.doc_id))
+    return Hit(rank=row.rank, score=row.score, passage=passage)
+
+
 class SearchPool:
     """One `SearchService` per config, rebuilt when the config or its passages change."""
 
@@ -233,6 +241,7 @@ class SearchPool:
         default_k: int,
         encoder: Encoder | None = None,
         scorer: Scorer | None = None,
+        generator: Generator | None = None,
     ) -> None:
         """Create an empty pool; services are built on first search.
 
@@ -241,11 +250,13 @@ class SearchPool:
             default_k: passages per system when a search names no k.
             encoder: embedding model override (tests pass a fake).
             scorer: cross-encoder override (tests pass a fake).
+            generator: language model override (tests pass a fake).
         """
         self.registry = registry
         self.default_k = default_k
         self._encoder = encoder
         self._scorer = scorer
+        self._generator = generator
         self._services: dict[str, _CachedService] = {}
         self._lock = threading.Lock()
 
@@ -259,7 +270,9 @@ class SearchPool:
         with self._lock:
             cached = self._services.get(name)
             if cached is None or cached.stamp != stamp:
-                cached = _CachedService(stamp, SearchService(cfg, self._encoder, self._scorer))
+                cached = _CachedService(
+                    stamp, SearchService(cfg, self._encoder, self._scorer, self._generator)
+                )
                 self._services[name] = cached
             return cached
 
@@ -290,19 +303,42 @@ class SearchPool:
         with cached.lock:  # retrievers are built lazily and are not thread-safe
             rows = service.search(query, chosen, wanted_k)
         results = {
-            system: [
-                Hit(
-                    rank=r.rank,
-                    score=r.score,
-                    passage=PassageOut(
-                        **r.passage.model_dump(), title=service.titles.get(r.passage.doc_id)
-                    ),
-                )
-                for r in found
-            ]
-            for system, found in rows.items()
+            system: [_hit(r, service.titles) for r in found] for system, found in rows.items()
         }
         return SearchResponse(config=name, query=query, k=wanted_k, results=results)
+
+    def ask(self, query: str, config: str | None, system: str | None) -> AskResponse:
+        """Answer a question from one system's passages with the config's language model.
+
+        Args:
+            query: the question.
+            config: a config name; None means the served one.
+            system: a system name; None means the config's end-user system.
+
+        Raises:
+            NotFoundError: unknown config.
+            ConflictError: the config is not ingested or has no `generation` section.
+            ValueError: unknown or unavailable system, or a blank question.
+            GenerationError: the reply is not cached and the model cannot be called.
+        """
+        name = self.registry.resolve_name(config)
+        cached = self._cached(name)
+        service = cached.service
+        if service.cfg.generation is None:
+            raise ConflictError(f"config {name!r} has no `generation` section")
+        if not query.strip():
+            raise ValueError("the question is blank")
+        chosen = system or service.user_system()
+        with cached.lock:
+            answer, rows = service.answer(query, chosen)
+        assert answer is not None  # generation is configured and the query is not blank
+        return AskResponse(
+            config=name,
+            query=query,
+            system=chosen,
+            answer=answer,
+            passages=[_hit(r, service.titles) for r in rows],
+        )
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
@@ -762,6 +798,7 @@ def build_state(
     encoder: Encoder | None = None,
     scorer: Scorer | None = None,
     runner: Runner = evaluate,
+    generator: Generator | None = None,
 ) -> ApiState:
     """Load the served config and build the API's services.
 
@@ -770,6 +807,7 @@ def build_state(
         encoder: embedding model override (tests pass a fake).
         scorer: cross-encoder override (tests pass a fake).
         runner: evaluation function (tests pass one with fakes).
+        generator: language model override for `/ask` (tests pass a fake).
 
     Raises:
         ValueError: when the config is invalid or has no `api` section.
@@ -781,7 +819,7 @@ def build_state(
     return ApiState(
         registry=registry,
         served=served,
-        search=SearchPool(registry, served.api.search_results, encoder, scorer),
+        search=SearchPool(registry, served.api.search_results, encoder, scorer, generator),
         runs=RunStore(served.paths.results_dir),
         jobs=EvaluationJobs(registry, runner),
         datasets=DatasetService(registry, served),
