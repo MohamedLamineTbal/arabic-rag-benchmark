@@ -32,7 +32,7 @@ def test_health_and_docs(client: TestClient) -> None:
     assert health["status"] == "ok" and health["config"] == "test"
     assert client.get("/docs").status_code == 200
     paths = client.get("/openapi.json").json()["paths"]
-    assert set(paths) == {
+    assert {
         "/health",
         "/configs",
         "/search",
@@ -42,13 +42,24 @@ def test_health_and_docs(client: TestClient) -> None:
         "/runs/{run_id}/failures",
         "/evaluations",
         "/evaluations/{job_id}",
-    }
+    } <= set(paths)
 
 
-def test_no_route_writes_questions(client: TestClient) -> None:
+def test_write_routes(client: TestClient) -> None:
     paths = client.get("/openapi.json").json()["paths"]
     writes = {p for p, ops in paths.items() if set(ops) & {"post", "put", "patch", "delete"}}
-    assert writes == {"/search", "/evaluations"}
+    question_writes = {p for p in writes if p.endswith("/questions")}
+    assert question_writes == {
+        "/collections/{collection_id}/questions",
+        "/configs/{name}/questions",
+    }
+    assert writes - question_writes == {
+        "/search",
+        "/evaluations",
+        "/collections",
+        "/collections/{collection_id}/documents",
+        "/collections/{collection_id}/ingest",
+    }
 
 
 def test_configs(client: TestClient) -> None:

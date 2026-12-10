@@ -28,6 +28,13 @@ class PathsConfig(StrictModel):
     failure_causes_path: Path  # human-confirmed failure causes (JSON lines)
     results_dir: Path
     report_path: Path
+    collections_dir: Path  # uploaded document collections, kept apart from raw_dir
+
+    @model_validator(mode="after")
+    def _collections_outside_raw(self) -> Self:
+        if self.collections_dir.is_relative_to(self.raw_dir):
+            raise ValueError("collections_dir must be outside raw_dir, which is read-only")
+        return self
 
 
 class DownloadConfig(StrictModel):

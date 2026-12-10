@@ -44,6 +44,10 @@ Categories: `simple_ar`, `ar_to_en`, `en_to_ar`, `mixed_lang`, `spelling_variant
    uv run arag validate-questions -c configs/default.yaml
    ```
 
+   The app's Admin tab and the API (`POST /configs/{name}/questions`) can append the
+   line for you: they save exactly what you submitted, and only if the same validator
+   accepts it.
+
 ## Cross-lingual twins
 
 Research question 3 asks how much worse retrieval is when the question and the
