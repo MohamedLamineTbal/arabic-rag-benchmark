@@ -1,0 +1,49 @@
+# The whole platform: `docker compose up --build`, then http://localhost:3000 (decision 018).
+# Ports are bound to 127.0.0.1: the API has no authentication and is for local use.
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.20.0
+    volumes:
+      - qdrant:/qdrant/storage
+    ports:
+      - "127.0.0.1:6333:6333"
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+      args:
+        EXTRAS: ${ARAG_EXTRAS:-api}
+    command: ["arag", "serve", "--config", "configs/${ARAG_CONFIG:-default}.yaml", "--host", "0.0.0.0"]
+    volumes:
+      # The checkout itself, so configs, data, run folders and the git commit in
+      # run.json are the host's; the image only provides the environment.
+      - .:/app
+      # The pinned benchmark PDFs stay read-only inside the container too.
+      - ./data/raw:/app/data/raw:ro
+      - models:/root/.cache/huggingface
+    environment:
+      ARAG_QDRANT_URL: http://qdrant:6333
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      - qdrant
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build: ./web
+    environment:
+      ARAG_API_URL: http://api:8000
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  qdrant:
+  models:

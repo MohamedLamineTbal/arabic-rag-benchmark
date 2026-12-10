@@ -1,4 +1,4 @@
-.PHONY: install install-dense install-qdrant install-app install-llm install-api app serve web-install web web-check test test-all lint typecheck check hooks format
+.PHONY: install install-dense install-qdrant install-app install-llm install-api app serve web-install web web-check up down test test-all lint typecheck check hooks format
 
 install:
 	uv sync
@@ -32,6 +32,12 @@ web:
 
 web-check:
 	cd web && npm run lint && npm run typecheck && npm test
+
+up:
+	docker compose up --build
+
+down:
+	docker compose down
 
 format:
 	uv run ruff format .

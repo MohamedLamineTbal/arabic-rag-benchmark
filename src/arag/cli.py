@@ -320,6 +320,10 @@ def app_command(
 def serve(
     config: ConfigOption,
     port: Annotated[int | None, typer.Option(help="Port; default: the config's api.port.")] = None,
+    host: Annotated[
+        str | None,
+        typer.Option(help="Address to bind; default: the config's api.host (0.0.0.0 in Docker)."),
+    ] = None,
 ) -> None:
     """Start the HTTP API (interactive docs at /docs)."""
     cfg = _load(config)
@@ -333,4 +337,4 @@ def serve(
 
     from arag.api.app import create_app
 
-    uvicorn.run(create_app(config), host=cfg.api.host, port=port or cfg.api.port)
+    uvicorn.run(create_app(config), host=host or cfg.api.host, port=port or cfg.api.port)

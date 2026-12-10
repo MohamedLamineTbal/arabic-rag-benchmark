@@ -1,0 +1,16 @@
+# The API image needs pyproject.toml, uv.lock, README.md, src/ and configs/ only.
+.git
+.venv
+**/__pycache__
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
+web
+data
+results
+tests
+docs
+.env
+.env.*

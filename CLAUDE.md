@@ -61,6 +61,7 @@ uv run arag evaluate -c configs/default.yaml --name default
 uv run arag ask -c configs/generation.yaml "question"   # needs make install-llm + key
 make check
 make web-check          # web app: ESLint, tsc, Vitest (npm, in web/)
+docker compose up --build   # API + web + Qdrant (make up); decision 018
 ```
 
 ## Repository layout

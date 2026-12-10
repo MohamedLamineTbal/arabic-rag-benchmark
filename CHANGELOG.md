@@ -26,6 +26,10 @@ All notable changes. Dates are when a step is merged into `main`.
   overwriting and never changing paths, questions or labels; a new chunking needs a
   label overlap chosen by the person (decision 019). Evaluation jobs ingest missing
   passages first and report their stage.
+- Docker: images for the API and the web app, and `docker compose up --build`
+  (`make up`) runs the API, the web app and Qdrant, with ports on 127.0.0.1 only,
+  `data/raw` read-only and the host checkout mounted so runs keep their git commit;
+  `arag serve --host`; CI builds the images (#22, decision 018).
 - The browser calls `/api/*`, which the Next.js server forwards to `ARAG_API_URL`;
   `make web-install`, `make web` and `make web-check`; a CI job lints, type-checks,
   tests and builds the app.
