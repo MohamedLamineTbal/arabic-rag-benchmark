@@ -20,9 +20,11 @@ from arag.api.service import (
     describe_configs,
 )
 from arag.config import Config, load_config
+from arag.generate.llm import GenerationError
 from arag.ingest.pipeline import passages_path
 from arag.passages import Passage, write_passages
 from tests.api.helpers import fake_runner, make_project
+from tests.generate.helpers import FakeGenerator
 from tests.retrievers.helpers import FakeEncoder, FakeScorer, corpus
 
 
@@ -289,3 +291,43 @@ def test_build_state(served: Path) -> None:
     state = build_state(served, FakeEncoder(), FakeScorer(), fake_runner())
     assert state.registry.served_name == "test"
     assert state.search.default_k == state.served.api.search_results  # type: ignore[union-attr]
+
+
+def _ask_pool(folder: Path, generator: FakeGenerator | None) -> SearchPool:
+    registry = ConfigRegistry(make_project(folder, generation=True))
+    return SearchPool(registry, 2, FakeEncoder(), FakeScorer(), generator)
+
+
+def test_ask_cites_the_passages_it_was_given(tmp_path: Path) -> None:
+    fake = FakeGenerator()
+    response = _ask_pool(tmp_path, fake).ask("annual leave days", None, "bm25")
+    assert response.config == "test" and response.system == "bm25"
+    assert response.answer.cited() == ["p3"]
+    assert response.answer.context == [h.passage.passage_id for h in response.passages]
+    assert [h.rank for h in response.passages] == list(range(1, len(response.passages) + 1))
+    assert len(fake.requests) == 1
+
+
+def test_ask_abstention_is_returned_as_written(tmp_path: Path) -> None:
+    response = _ask_pool(tmp_path, FakeGenerator()).ask("xyz qqq", None, None)
+    assert response.answer.abstained and response.answer.claims == []
+    assert response.system == "hybrid"  # the config's end-user system
+
+
+def test_ask_needs_a_generation_section(registry: ConfigRegistry) -> None:
+    with pytest.raises(ConflictError, match="generation"):
+        SearchPool(registry, 2, FakeEncoder(), FakeScorer(), FakeGenerator()).ask("x", None, None)
+
+
+@pytest.mark.parametrize(("query", "system"), [("   ", None), ("annual leave", "nope")])
+def test_ask_refuses_blank_questions_and_unknown_systems(
+    tmp_path: Path, query: str, system: str | None
+) -> None:
+    with pytest.raises(ValueError):
+        _ask_pool(tmp_path, FakeGenerator()).ask(query, None, system)
+
+
+def test_ask_without_key_and_cache_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(GenerationError):
+        _ask_pool(tmp_path, None).ask("annual leave days", None, "bm25")

@@ -11,6 +11,7 @@ from arag.config import ChunkingConfig, RetrieverName, SystemConfig
 from arag.datasets import Collection, DocumentUpload
 from arag.documents import Document
 from arag.eval.qrels import Category, Question
+from arag.generate.answer import Answer
 from arag.passages import Passage
 
 NAME_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
@@ -79,6 +80,25 @@ class SearchResponse(BaseModel):
     query: str
     k: int
     results: dict[str, list[Hit]] = Field(description="Passages per system, best first.")
+
+
+class AskRequest(Request):
+    query: str = Field(min_length=1)
+    config: str | None = Field(
+        default=None, pattern=NAME_PATTERN, description="A config name; default: the served one."
+    )
+    system: str | None = Field(
+        default=None,
+        description="The system whose passages the model reads; default: the end-user one.",
+    )
+
+
+class AskResponse(BaseModel):
+    config: str
+    query: str
+    system: str
+    answer: Answer = Field(description="Claims citing passage ids, or an abstention, as written.")
+    passages: list[Hit] = Field(description="The passages given to the model, best first.")
 
 
 class RunSummary(BaseModel):
