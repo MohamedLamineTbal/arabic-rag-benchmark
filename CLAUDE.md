@@ -5,8 +5,11 @@ Arabic, English and mixed Arabic–English enterprise documents, and explains wh
 and why they fail.
 
 The deliverable is **trustworthy, reproducible numbers plus a clear failure
-analysis**, not a product. Correctness of the evaluation matters more than speed
-or features.
+analysis**. Correctness of the evaluation matters more than speed or features.
+
+It is growing into a research platform (Experiment Lab, Datasets, Retrieval
+Playground, Reports) with a RAG engine that generates cited answers: see
+`docs/roadmap.md` and decision 007. Work follows the GitHub issues and milestones.
 
 ## Authorship (strict)
 
@@ -35,6 +38,10 @@ or features.
 - Data validation: pydantic v2. CLI: typer. Config: YAML loaded into pydantic models.
 - Tests: pytest. Lint and format: ruff. Types: mypy (strict, on `src/`).
 - `make check` = ruff + mypy + fast tests; CI and pre-commit run the same commands.
+- Local interface: Gradio in the optional `app` extra (`make install-app`, `make app`).
+- Planned (see docs/roadmap.md): cross-encoder reranker, an LLM for generation,
+  FastAPI backend, Next.js frontend in `web/`, Qdrant, Docker. Add each only in the
+  issue that introduces it.
 
 ## Commands
 

@@ -157,8 +157,10 @@ experiment, including failed ones, in [docs/experiments.md](docs/experiments.md)
 
 ## Roadmap
 
-- [ ] Hand-written question set (about 150 questions, nine categories)
-- [ ] First results: BM25 vs dense vs hybrid, normalization ablation
-- [ ] Cross-encoder reranker
-- [ ] Failure analysis by cause
-- [ ] Results website (Next.js on Vercel) and a live search demo (Hugging Face Spaces)
+The benchmark is growing into a research platform for Arabic RAG: an Experiment Lab,
+dataset management, a retrieval playground, answer generation with citations, and
+research reports. See [docs/roadmap.md](docs/roadmap.md) and the
+[GitHub issues](https://github.com/MohamedLamineTbal/arabic-rag-benchmark/issues).
+
+Next: the hand-written question set (#3), first results (#4) and a cross-encoder
+reranker (#6).
