@@ -45,6 +45,9 @@ class ConfigInfo(BaseModel):
     chunking: str | None = None
     baseline: str | None = None
     systems: list[SystemInfo] = []
+    generation: bool = Field(
+        default=False, description="It has a `generation` section, so `/ask` can answer with it."
+    )
 
 
 class SearchRequest(Request):

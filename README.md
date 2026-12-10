@@ -221,7 +221,9 @@ make web-install && make web    # http://localhost:3000
 A Next.js app in [web/](web/README.md) over the HTTP API. The **Retrieval
 Playground** asks one question with several methods side by side: passages with
 scores, rank changes against a reference method, extraction flags, and whether the
-labelled evidence was retrieved. The **Experiment Lab** copies a config, changes
+labelled evidence was retrieved. With a config that has a `generation` section it
+also writes an answer from one method's passages, citing them, or says the passages
+do not answer (needs `ANTHROPIC_API_KEY`). The **Experiment Lab** copies a config, changes
 chunking, methods, embedding models and the reranker, saves it as a new config file,
 runs it and opens the results. **Datasets** creates collections, uploads PDFs with
 their source, license and date, shows extracted pages with quality flags and the

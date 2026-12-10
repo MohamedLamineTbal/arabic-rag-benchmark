@@ -71,6 +71,12 @@ def test_describe_configs(served: Path, registry: ConfigRegistry) -> None:
     assert test.served and test.ingested and test.baseline == "bm25"
     assert [s.name for s in test.systems] == ["bm25", "dense", "hybrid", "hybrid_rerank"]
     assert test.systems[0].available
+    assert not test.generation
+
+
+def test_describe_configs_marks_configs_that_can_answer(tmp_path: Path) -> None:
+    (info,) = describe_configs(ConfigRegistry(make_project(tmp_path, generation=True)))
+    assert info.generation
 
 
 def test_describe_configs_marks_systems_needing_models(
