@@ -99,6 +99,8 @@ class NormalizationConfig(StrictModel):
     diacritics: bool
     tatweel: bool
     digits: bool
+    lam_alef: bool  # repair the lam-alef order swapped by PDF extraction
+    prefixes: bool  # strip the definite article and its light proclitics
 
 
 class NormalizationOverride(BaseModel):
@@ -112,6 +114,8 @@ class NormalizationOverride(BaseModel):
     diacritics: bool | None = None
     tatweel: bool | None = None
     digits: bool | None = None
+    lam_alef: bool | None = None
+    prefixes: bool | None = None
 
 
 class BM25Config(StrictModel):
@@ -145,10 +149,40 @@ class RerankConfig(StrictModel):
     device: str = Field(min_length=1)
 
 
+class QdrantConfig(StrictModel):
+    """Where the Qdrant collection lives. Search is always exact (docs/decisions/011)."""
+
+    url: str | None = None  # a running Qdrant server; None = embedded local mode
+    path: Path | None = None  # local mode on disk; None (and no url) = in memory
+    collection_prefix: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    upload_batch_size: int = Field(gt=0)
+    timeout_s: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _one_location(self) -> Self:
+        if self.url is not None and self.path is not None:
+            raise ValueError("set qdrant.url (a server) or qdrant.path (local mode), not both")
+        return self
+
+
+class VectorStoreConfig(StrictModel):
+    """Where dense search runs: exact numpy search, or a Qdrant collection."""
+
+    backend: Literal["numpy", "qdrant"]
+    qdrant: QdrantConfig | None = None
+
+    @model_validator(mode="after")
+    def _qdrant_is_configured(self) -> Self:
+        if self.backend == "qdrant" and self.qdrant is None:
+            raise ValueError("vector_store.backend is qdrant but vector_store.qdrant is missing")
+        return self
+
+
 class RetrievalConfig(StrictModel):
     top_k: int = Field(gt=0)
     bm25: BM25Config
     dense: DenseConfig
+    vector_store: VectorStoreConfig
     hybrid: HybridConfig
     rerank: RerankConfig | None = None
     dense_variants: dict[str, DenseConfig] = Field(default_factory=dict)  # other models
@@ -339,6 +373,16 @@ def _resolve_paths(paths: PathsConfig, root: Path) -> PathsConfig:
     return PathsConfig.model_validate(resolved)
 
 
+def _resolve_store(retrieval: RetrievalConfig, root: Path) -> RetrievalConfig:
+    qdrant = retrieval.vector_store.qdrant
+    if qdrant is None or qdrant.path is None or qdrant.path.is_absolute():
+        return retrieval
+    store = retrieval.vector_store.model_copy(
+        update={"qdrant": qdrant.model_copy(update={"path": root / qdrant.path})}
+    )
+    return retrieval.model_copy(update={"vector_store": store})
+
+
 def load_config(path: Path) -> Config:
     """Load and validate a YAML config.
 
@@ -355,7 +399,10 @@ def load_config(path: Path) -> Config:
         raw = yaml.safe_load(f)
     config = Config.model_validate(raw)
     root = find_project_root(path.resolve())
-    update: dict[str, object] = {"paths": _resolve_paths(config.paths, root)}
+    update: dict[str, object] = {
+        "paths": _resolve_paths(config.paths, root),
+        "retrieval": _resolve_store(config.retrieval, root),
+    }
     gen = config.generation
     if gen is not None:
         changes: dict[str, object] = {"prompt_file": root / gen.prompt_file}

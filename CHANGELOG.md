@@ -26,6 +26,33 @@ All notable changes. Dates are when a step is merged into `main`.
   section, and a cited answer above the passages in the app's search page.
   `configs/generation.yaml` answers from bm25 and hybrid_rerank passages (#12).
 
+## Unreleased: lam-alef repair and article prefix rules
+
+- Two normalization rules, each its own config switch and off in every shipped config:
+  `lam_alef` repairs the lam-alef order swapped by PDF extraction (األجر → الأجر,
+  ال → لا) and `prefixes` strips the article and its light proclitics (الإجازة →
+  إجازة). Same rule for queries and passages; passages keep their text (decision 013).
+- `configs/normalization_ablation.yaml`: `bm25_only_lam_alef` and `bm25_only_prefixes`
+  against `bm25_none`. Their results wait for the human-written questions (#5).
+
+## Unreleased: cross-lingual gap
+
+- Optional `pair` field in the questions file: an `ar_to_en` or `en_to_ar` question
+  names a `simple_ar` twin asking the same fact; `validate-questions` checks the pairs.
+- Every run reports, per system and direction, cross-lingual minus same-language on
+  twin pairs with seeded paired bootstrap intervals, in `metrics.json`
+  (`cross_lingual_gap`) and `summary.md` (decision 014). The measurement waits for the
+  human-written pairs (#10).
+
+## Unreleased: Qdrant vector store
+
+- `retrieval.vector_store`: dense search in numpy (default, unchanged) or in Qdrant
+  (in memory, on disk or a server), with exact search and ties in corpus order so
+  rankings are identical (decision 011, #21). Every config states its backend.
+- qdrant-client is the optional `qdrant` extra (`make install-qdrant`).
+- `configs/vector_store_qdrant.yaml`: the default experiment on Qdrant, to check that a
+  run on the real corpus gives the same numbers.
+
 ## Unreleased: failure analysis
 
 - Every run writes `failures.md`: each answerable question a system missed in the top

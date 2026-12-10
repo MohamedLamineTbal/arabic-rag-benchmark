@@ -26,6 +26,9 @@ app = [
 llm = [
     "anthropic>=2.18.0",
 ]
+qdrant = [
+    "qdrant-client>=1.20.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -52,7 +55,7 @@ files = ["src"]
 python_version = "3.12"
 
 [[tool.mypy.overrides]]
-module = ["anthropic", "anthropic.*", "gradio", "rank_bm25", "torch", "sentence_transformers", "pdfplumber", "fitz", "pymupdf"]
+module = ["anthropic", "anthropic.*", "gradio", "rank_bm25", "torch", "sentence_transformers", "pdfplumber", "fitz", "pymupdf", "qdrant_client", "qdrant_client.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]

@@ -83,6 +83,7 @@ def render_summary(summary: dict[str, Any]) -> str:
                 if m in by_metric:
                     diff = by_metric[m]
                     lines.append(f"| {name} | {m} | {_fmt(diff)} | {_verdict(diff)} |")
+    lines += _cross_lingual_lines(summary.get("cross_lingual_gap"), headline)
     if "generation" in summary:
         lines += _generation_lines(summary["generation"])
     return "\n".join(lines) + "\n"
@@ -182,3 +183,47 @@ def _fmt_n(interval: dict[str, Any]) -> str:
     if interval["n"] == 0:
         return "n/a"
     return f"{_fmt(interval)} n={interval['n']}"
+
+
+_DIRECTIONS = {"ar_to_en": "ar→en", "en_to_ar": "en→ar"}
+
+
+def _cross_lingual_lines(gap: dict[str, Any] | None, headline: str) -> list[str]:
+    """Return the cross-lingual gap section, or nothing when no question is cross-lingual."""
+    if gap is None:
+        return []
+    pairs: dict[str, int] = gap["pairs"]
+    unpaired: dict[str, int] = gap["unpaired"]
+    if not any(pairs.values()) and not any(unpaired.values()):
+        return []
+    counts = ", ".join(
+        f"{_DIRECTIONS[d]} {pairs[d]} ({unpaired[d]} unpaired, not compared)" for d in pairs
+    )
+    lines = [
+        "",
+        f"## Cross-lingual gap on twin pairs ({headline}, paired bootstrap)",
+        "",
+        "Each cross-lingual question is compared with its `simple_ar` twin asking the same "
+        "fact. Gap = cross-lingual minus same-language; called better or worse only when "
+        "the whole confidence interval of the gap is above or below zero.",
+        "",
+        f"Pairs: {counts}.",
+    ]
+    if not any(pairs.values()):
+        return [*lines, "", "No twin pairs yet: no gap to report."]
+    lines += [
+        "",
+        "| System | Direction | Pairs | Same-language | Cross-lingual | Gap | Verdict |",
+        "|---|---|---:|---|---|---|---|",
+    ]
+    for name, by_direction in gap["systems"].items():
+        for direction, entry in by_direction.items():
+            gaps = entry["metrics"].get(headline)
+            if gaps is None:
+                continue
+            lines.append(
+                f"| {name} | {_DIRECTIONS[direction]} | {entry['n_pairs']} | "
+                f"{_fmt(gaps['same_language'])} | {_fmt(gaps['cross_lingual'])} | "
+                f"{_fmt(gaps['gap'])} | {_verdict(gaps['gap'])} |"
+            )
+    return lines

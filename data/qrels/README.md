@@ -19,6 +19,7 @@ One JSON object per line:
 | `relevant` | Ids of every passage that answers it; `[]` only for `no_answer`. Ids come from the default chunking (`configs/default.yaml`) |
 | `notes` | Optional: article number, why it is hard |
 | `answer` | Optional: a short reference answer, written by you, used to judge answer correctness. Leave it out for `no_answer` questions |
+| `pair` | Optional: the `qid` of the question's twin (see [Cross-lingual twins](#cross-lingual-twins)) |
 
 Categories: `simple_ar`, `ar_to_en`, `en_to_ar`, `mixed_lang`, `spelling_variant`,
 `paraphrase`, `numbers_dates`, `multi_passage`, `no_answer`.
@@ -42,6 +43,38 @@ Categories: `simple_ar`, `ar_to_en`, `en_to_ar`, `mixed_lang`, `spelling_variant
    ```
    uv run arag validate-questions -c configs/default.yaml
    ```
+
+## Cross-lingual twins
+
+Research question 3 asks how much worse retrieval is when the question and the
+answer are in different languages. Comparing all `ar_to_en` questions with all
+`simple_ar` questions would also compare different facts, so each cross-lingual
+question gets a **twin**: a `simple_ar` question about the same fact, answered by
+the Arabic version of the passage. The run then compares each question with its
+own twin.
+
+```json
+{"qid": "q101", "question": "ما مدة فترة التجربة؟", "category": "simple_ar", "relevant": ["labor_regulations_ar-0040"]}
+{"qid": "q102", "question": "ما مدة فترة التجربة؟", "category": "ar_to_en", "relevant": ["labor_regulations_en-0035"], "pair": "q101"}
+{"qid": "q103", "question": "How long is the probation period?", "category": "en_to_ar", "relevant": ["labor_regulations_ar-0040"], "pair": "q104"}
+{"qid": "q104", "question": "ما مدة فترة التجربة؟", "category": "simple_ar", "relevant": ["labor_regulations_ar-0040"]}
+```
+
+(Ids above are made up; look up real ones with `arag search` and `arag show`.)
+
+- A pair is one `ar_to_en` or `en_to_ar` question and one `simple_ar` question.
+- Put `pair` on either question, or on both; if both, they must name each other.
+- A question is in at most one pair, so an `ar_to_en` and an `en_to_ar` question
+  each need their own `simple_ar` twin.
+- For `ar_to_en` the twin can repeat the Arabic question: only the answer's
+  language changes. For `en_to_ar` the twin is the Arabic question a user would
+  ask for the same Arabic passage.
+- Write the twin first: `validate-questions` and the Admin tab reject a `pair`
+  that names a question not yet in the file.
+- Ask exactly the same fact in both questions; label every passage that answers
+  each one, as usual.
+- Unpaired cross-lingual questions are still scored in their category; they are
+  only left out of the twin comparison.
 
 ## Important
 
