@@ -99,6 +99,8 @@ class NormalizationConfig(StrictModel):
     diacritics: bool
     tatweel: bool
     digits: bool
+    lam_alef: bool  # repair the lam-alef order swapped by PDF extraction
+    prefixes: bool  # strip the definite article and its light proclitics
 
 
 class NormalizationOverride(BaseModel):
@@ -112,6 +114,8 @@ class NormalizationOverride(BaseModel):
     diacritics: bool | None = None
     tatweel: bool | None = None
     digits: bool | None = None
+    lam_alef: bool | None = None
+    prefixes: bool | None = None
 
 
 class BM25Config(StrictModel):
