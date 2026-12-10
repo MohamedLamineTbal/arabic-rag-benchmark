@@ -11,6 +11,15 @@ All notable changes. Dates are when a step is merged into `main`.
   (`cross_lingual_gap`) and `summary.md` (decision 014). The measurement waits for the
   human-written pairs (#10).
 
+## Unreleased: Qdrant vector store
+
+- `retrieval.vector_store`: dense search in numpy (default, unchanged) or in Qdrant
+  (in memory, on disk or a server), with exact search and ties in corpus order so
+  rankings are identical (decision 011, #21). Every config states its backend.
+- qdrant-client is the optional `qdrant` extra (`make install-qdrant`).
+- `configs/vector_store_qdrant.yaml`: the default experiment on Qdrant, to check that a
+  run on the real corpus gives the same numbers.
+
 ## Unreleased: failure analysis
 
 - Every run writes `failures.md`: each answerable question a system missed in the top

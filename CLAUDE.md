@@ -5,8 +5,11 @@ Arabic, English and mixed Arabic–English enterprise documents, and explains wh
 and why they fail.
 
 The deliverable is **trustworthy, reproducible numbers plus a clear failure
-analysis**, not a product. Correctness of the evaluation matters more than speed
-or features.
+analysis**. Correctness of the evaluation matters more than speed or features.
+
+It is growing into a research platform (Experiment Lab, Datasets, Retrieval
+Playground, Reports) with a RAG engine that generates cited answers: see
+`docs/roadmap.md` and decision 007. Work follows the GitHub issues and milestones.
 
 ## Authorship (strict)
 
@@ -31,16 +34,22 @@ or features.
 - Python 3.12, managed with **uv** (`uv add`, `uv run`). Never use pip directly.
 - PDF extraction: PyMuPDF (pdfplumber or OCR only if needed later)
 - Retrieval: rank_bm25; sentence-transformers in the optional `dense` extra
-  (`make install-dense`); exact cosine search in numpy (see docs/decisions/003)
+  (`make install-dense`); exact cosine search in numpy (see docs/decisions/003), or
+  exact search in Qdrant from the optional `qdrant` extra (docs/decisions/011)
 - Data validation: pydantic v2. CLI: typer. Config: YAML loaded into pydantic models.
 - Tests: pytest. Lint and format: ruff. Types: mypy (strict, on `src/`).
 - `make check` = ruff + mypy + fast tests; CI and pre-commit run the same commands.
+- Local interface: Gradio in the optional `app` extra (`make install-app`, `make app`).
+- Planned (see docs/roadmap.md): cross-encoder reranker, an LLM for generation,
+  FastAPI backend, Next.js frontend in `web/`, Qdrant, Docker. Add each only in the
+  issue that introduces it.
 
 ## Commands
 
 ```
 make install            # core dependencies
 make install-dense      # + torch and sentence-transformers (several GB)
+make install-qdrant     # dense extra + qdrant-client (optional vector store backend)
 uv run arag download -c configs/default.yaml
 uv run arag ingest -c configs/default.yaml
 uv run arag search -c configs/default.yaml --system bm25 "question"

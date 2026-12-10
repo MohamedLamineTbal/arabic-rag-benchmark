@@ -96,7 +96,9 @@ def build_retriever(
             model = (encoder or {}).get(model_key(params)) or load_encoder(params)
         else:
             model = encoder
-        return DenseRetriever(passages, model, params, norm, cfg.paths.cache_dir)
+        return DenseRetriever(
+            passages, model, params, norm, cfg.paths.cache_dir, retrieval.vector_store
+        )
 
     def make_stage(kind: str) -> Retriever:
         if kind == "hybrid":
