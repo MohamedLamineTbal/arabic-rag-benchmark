@@ -123,6 +123,14 @@ def test_label_overlap_must_be_a_share() -> None:
         Config.model_validate(data)
 
 
+@pytest.mark.parametrize("folder", ["data/raw", "data/raw/uploads"])
+def test_collections_must_be_outside_raw(tmp_path: Path, folder: str) -> None:
+    data = default_config_dict()
+    data["paths"]["collections_dir"] = folder
+    with pytest.raises(ValueError, match="collections_dir"):
+        load_config(write_config(tmp_path, data))
+
+
 def _with_generation(**changes: object) -> dict[str, Any]:
     data = default_config_dict()
     generation = yaml.safe_load(

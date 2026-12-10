@@ -16,25 +16,46 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
+from arag import datasets
 from arag.api.schemas import (
     NAME_PATTERN,
+    CollectionDetail,
     ConfigInfo,
     EvaluationJob,
     FailureReport,
     Hit,
+    IngestedDocument,
+    IngestResult,
+    Page,
+    Pages,
     PassageOut,
+    Passages,
     QueryRows,
+    QuestionCreate,
+    Questions,
     RunDetail,
     RunSummary,
     SearchResponse,
     SystemInfo,
 )
-from arag.app.logic import SearchService, list_runs, load_run, runnable_systems
+from arag.app.logic import (
+    SearchService,
+    category_counts,
+    list_runs,
+    load_run,
+    runnable_systems,
+    save_question,
+    suggest_qid,
+)
 from arag.config import Config, load_config
+from arag.datasets import Collection, DocumentUpload
+from arag.documents import Document
+from arag.eval.qrels import Question, check_questions, load_questions
 from arag.eval.runner import evaluate
 from arag.ingest.pipeline import passages_path
+from arag.passages import read_passages
 from arag.retrievers.dense import Encoder
 from arag.retrievers.rerank import Scorer
 
@@ -50,6 +71,15 @@ class NotFoundError(LookupError):
 
 class ConflictError(RuntimeError):
     """The request cannot be served in the current state (HTTP 409)."""
+
+
+class QuestionProblemsError(ValueError):
+    """The validator refused a question; nothing was written (HTTP 422)."""
+
+    def __init__(self, problems: list[str]) -> None:
+        """Args: problems: every problem the validator found."""
+        super().__init__("\n".join(problems))
+        self.problems = problems
 
 
 def package_version() -> str:
@@ -406,6 +436,197 @@ class EvaluationJobs:
         return self.get(job_id)
 
 
+_questions_lock = threading.Lock()  # appends to one questions file never interleave
+
+
+def read_questions(path: Path, passage_ids: set[str]) -> Questions:
+    """Return a questions file with every problem the validator finds in it."""
+    if not path.is_file():
+        return Questions(
+            questions=[], problems=[], category_counts=category_counts(path), next_qid="q001"
+        )
+    questions, problems = load_questions(path)
+    problems += check_questions(questions, passage_ids)
+    return Questions(
+        questions=questions,
+        problems=problems,
+        category_counts=category_counts(path),
+        next_qid=suggest_qid(path),
+    )
+
+
+def add_question(path: Path, passage_ids: set[str], body: QuestionCreate) -> Question:
+    """Append a question a person wrote, through the app's validator.
+
+    Raises:
+        QuestionProblemsError: the question or the file is invalid; nothing is written.
+    """
+    with _questions_lock:
+        qid = (body.qid or suggest_qid(path)).strip()
+        problems = save_question(
+            path, passage_ids, qid, body.question, body.category, body.relevant, body.notes
+        )
+        if problems:
+            raise QuestionProblemsError(problems)
+        questions, _ = load_questions(path)
+    return next(q for q in questions if q.qid == qid)
+
+
+class DatasetService:
+    """Collections, uploads, ingestion, inspection and questions.
+
+    Collections live in the served config's `paths.collections_dir`; another config
+    named in a request only provides extraction, cleaning and chunking settings.
+    """
+
+    def __init__(self, registry: ConfigRegistry, served: Config) -> None:
+        """Args: registry: configs requests may name. served: the served config."""
+        self.registry = registry
+        self.served = served
+
+    def _cfg(self, config: str | None) -> Config:
+        cfg = self.registry.load(config)
+        paths = cfg.paths.model_copy(update={"collections_dir": self.served.paths.collections_dir})
+        return cfg.model_copy(update={"paths": paths})
+
+    def _call[T](self, action: Callable[[], T]) -> T:
+        try:
+            return action()
+        except FileExistsError as exc:
+            raise ConflictError(str(exc)) from None
+        except FileNotFoundError as exc:
+            raise NotFoundError(str(exc)) from None
+
+    def list_all(self) -> list[Collection]:
+        """Return every collection."""
+        return datasets.list_collections(self.served)
+
+    def create(self, collection_id: str, title: str, description: str) -> Collection:
+        """Create an empty collection (409 when it exists)."""
+        return self._call(
+            lambda: datasets.create_collection(
+                self.served, collection_id, title, description, datetime.now().astimezone()
+            )
+        )
+
+    def get(self, collection_id: str, config: str | None = None) -> CollectionDetail:
+        """Describe a collection: documents, ingestion state, last report."""
+        cfg = self._cfg(config)
+
+        def detail() -> CollectionDetail:
+            collection = datasets.load_collection(cfg, collection_id)
+            local = datasets.collection_config(cfg, collection_id)
+            return CollectionDetail(
+                collection=collection,
+                documents=datasets.collection_documents(cfg, collection_id),
+                chunking=cfg.chunking.tag(),
+                ingested=passages_path(local).is_file(),
+                report_md=datasets.report_text(cfg, collection_id),
+            )
+
+        return self._call(detail)
+
+    def upload(self, collection_id: str, upload: DocumentUpload, stream: BinaryIO) -> Document:
+        """Store an uploaded PDF, reading at most one byte more than the size limit."""
+        limit = int(self.served.download.max_size_mb * 1024 * 1024)
+        data = stream.read(limit + 1)
+        return self._call(lambda: datasets.add_document(self.served, collection_id, upload, data))
+
+    def ingest(self, collection_id: str, config: str | None) -> IngestResult:
+        """Ingest a collection with a config's settings."""
+        cfg = self._cfg(config)
+        passages, reports, report = self._call(
+            lambda: datasets.ingest_collection(cfg, collection_id)
+        )
+        return IngestResult(
+            collection_id=collection_id,
+            config=self.registry.resolve_name(config),
+            chunking=cfg.chunking.tag(),
+            passages=len(passages),
+            documents=[
+                IngestedDocument(
+                    doc_id=r.doc.doc_id,
+                    pages=r.pages,
+                    passages=r.passages,
+                    words=r.words,
+                    flag_counts=dict(r.flag_counts),
+                    langs=dict(r.langs),
+                )
+                for r in reports
+            ],
+            report_md=report,
+        )
+
+    def pages(self, collection_id: str, doc_id: str, config: str | None) -> Pages:
+        """Return a document's pages as extracted, with their quality flags."""
+        cfg = self._cfg(config)
+        views = self._call(lambda: datasets.inspect_pages(cfg, collection_id, doc_id))
+        return Pages(
+            collection_id=collection_id,
+            doc_id=doc_id,
+            pages=[
+                Page(number=v.number, text=v.text, flags=list(v.flags), stats=v.stats)
+                for v in views
+            ],
+        )
+
+    def passages(
+        self,
+        collection_id: str,
+        config: str | None,
+        doc_id: str | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> Passages:
+        """Return a collection's chunks for a config's chunking (409 before ingestion)."""
+        cfg = self._cfg(config)
+        self._call(lambda: datasets.load_collection(cfg, collection_id))  # 404 when unknown
+        try:
+            found = datasets.collection_passages(cfg, collection_id)
+        except FileNotFoundError as exc:
+            raise ConflictError(str(exc)) from None
+        if doc_id is not None:
+            found = [p for p in found if p.doc_id == doc_id]
+        end = None if limit is None else offset + limit
+        return Passages(
+            collection_id=collection_id,
+            chunking=cfg.chunking.tag(),
+            total=len(found),
+            passages=found[offset:end],
+        )
+
+    def _question_target(self, collection_id: str, config: str | None) -> tuple[Path, set[str]]:
+        cfg = self._cfg(config)
+        page = self.passages(collection_id, config)
+        path = datasets.collection_config(cfg, collection_id).paths.qrels_path
+        return path, {p.passage_id for p in page.passages}
+
+    def questions(self, collection_id: str, config: str | None) -> Questions:
+        """Read a collection's questions, checked against its passages."""
+        return read_questions(*self._question_target(collection_id, config))
+
+    def add_question(
+        self, collection_id: str, config: str | None, body: QuestionCreate
+    ) -> Question:
+        """Save a question a person wrote for a collection, through the validator."""
+        path, ids = self._question_target(collection_id, config)
+        return add_question(path, ids, body)
+
+
+def config_question_target(registry: ConfigRegistry, config: str) -> tuple[Path, set[str]]:
+    """Return a config's questions file and the ids of its passages.
+
+    Raises:
+        NotFoundError: unknown config.
+        ConflictError: the config is not ingested.
+    """
+    cfg = registry.load(config)
+    path = passages_path(cfg)
+    if not path.is_file():
+        raise ConflictError(f"config {config!r} is not ingested; run `arag ingest` first")
+    return cfg.paths.qrels_path, {p.passage_id for p in read_passages(path)}
+
+
 @dataclass
 class ApiState:
     """Everything the routes use, built once from the served config."""
@@ -415,6 +636,7 @@ class ApiState:
     search: SearchPool
     runs: RunStore
     jobs: EvaluationJobs
+    datasets: DatasetService
 
 
 def build_state(
@@ -444,4 +666,5 @@ def build_state(
         search=SearchPool(registry, served.api.search_results, encoder, scorer),
         runs=RunStore(served.paths.results_dir),
         jobs=EvaluationJobs(registry, runner),
+        datasets=DatasetService(registry, served),
     )
