@@ -18,8 +18,9 @@ from arag.app.logic import (
     save_question,
     suggest_qid,
 )
-from arag.app.render import render_answers, render_results
+from arag.app.render import render_answers, render_generated_answer, render_results
 from arag.eval.qrels import CATEGORIES
+from arag.generate.llm import GenerationError
 
 CANDIDATE_SNIPPET = 90
 MAX_K = 20
@@ -49,7 +50,16 @@ def build_app(service: SearchService) -> gr.Blocks:
         if not query.strip():
             return ""
         rows = service.search(query, [user_system], settings.results)[user_system]
-        return render_answers(rows, service.titles, settings.preview_chars)
+        passages = render_answers(rows, service.titles, settings.preview_chars)
+        if service.prompt is None:
+            return passages
+        try:
+            answer, given = service.answer(query, user_system)
+        except GenerationError as exc:
+            return f"<p>No answer: {exc}</p>{passages}"
+        if answer is None:
+            return passages
+        return render_generated_answer(answer, service.prompt, given, service.titles) + passages
 
     def compare(query: str, chosen: list[str], k: int) -> str:
         if not chosen:

@@ -3,6 +3,8 @@
 import html
 
 from arag.app.logic import ResultRow
+from arag.generate.answer import Answer
+from arag.generate.prompts import PromptFile
 
 FLAG_LABELS = {
     "swapped_lam_alef": "letters swapped in extraction",
@@ -76,3 +78,45 @@ def render_answers(rows: list[ResultRow], titles: dict[str, str], preview_chars:
             "</div>"
         )
     return "".join(parts)
+
+
+def render_generated_answer(
+    answer: Answer, prompt: PromptFile, rows: list[ResultRow], titles: dict[str, str]
+) -> str:
+    """Return a generated answer as HTML: claims with numbered citations, then the sources.
+
+    Args:
+        answer: the answer.
+        prompt: the answer prompt, for the abstention and "sources" wording.
+        rows: the passages the answer was written from.
+        titles: document title per doc id; the doc id is shown when missing.
+
+    Returns:
+        An HTML fragment, right to left for Arabic answers.
+    """
+    direction = "rtl" if answer.lang == "ar" else "ltr"
+    box = (
+        f'<div dir="{direction}" style="border:1px solid rgba(128,128,128,0.4);'
+        'border-radius:10px;padding:12px 14px;margin:10px 0;line-height:1.8">'
+    )
+    if answer.abstained:
+        return box + html.escape(prompt.messages["abstained"][answer.lang]) + "</div>"
+    if not answer.claims:
+        return box + html.escape("No answer: " + "; ".join(answer.problems)) + "</div>"
+    by_id = {r.passage.passage_id: r.passage for r in rows}
+    numbers = {pid: n for n, pid in enumerate(answer.cited(), start=1)}
+    claims = " ".join(
+        html.escape(c.text) + "".join(f"<sup>[{numbers[pid]}]</sup>" for pid in c.citations)
+        for c in answer.claims
+    )
+    sources = []
+    for pid, n in numbers.items():
+        p = by_id.get(pid)
+        if p is None:
+            where = html.escape(f"{pid} (not one of the passages given)")
+        else:
+            pages = f"p. {p.page_start}" + (f"–{p.page_end}" if p.page_end != p.page_start else "")
+            where = f"{html.escape(titles.get(p.doc_id, p.doc_id))}, {pages}"
+        sources.append(f"<li>[{n}] {where}</li>")
+    heading = html.escape(prompt.messages["sources"][answer.lang])
+    return f"{box}<div>{claims}</div><div><b>{heading}</b><ul>{''.join(sources)}</ul></div></div>"

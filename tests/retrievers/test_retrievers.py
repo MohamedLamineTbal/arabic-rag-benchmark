@@ -12,10 +12,24 @@ from arag.retrievers.hybrid import HybridRetriever, reciprocal_rank_fusion
 from tests.retrievers.helpers import FakeEncoder, corpus
 
 ON = NormalizationConfig(
-    alef=True, ta_marbuta=True, alef_maqsura=True, diacritics=True, tatweel=True, digits=True
+    alef=True,
+    ta_marbuta=True,
+    alef_maqsura=True,
+    diacritics=True,
+    tatweel=True,
+    digits=True,
+    lam_alef=False,
+    prefixes=False,
 )
 OFF = NormalizationConfig(
-    alef=False, ta_marbuta=False, alef_maqsura=False, diacritics=False, tatweel=False, digits=False
+    alef=False,
+    ta_marbuta=False,
+    alef_maqsura=False,
+    diacritics=False,
+    tatweel=False,
+    digits=False,
+    lam_alef=False,
+    prefixes=False,
 )
 BM25 = BM25Config(k1=1.5, b=0.75)
 DENSE = DenseConfig(

@@ -22,7 +22,14 @@ from arag.eval.qrels import Question
 from arag.passages import Passage
 
 NO_RULES = NormalizationConfig(
-    alef=False, ta_marbuta=False, alef_maqsura=False, diacritics=False, tatweel=False, digits=False
+    alef=False,
+    ta_marbuta=False,
+    alef_maqsura=False,
+    diacritics=False,
+    tatweel=False,
+    digits=False,
+    lam_alef=False,
+    prefixes=False,
 )
 
 
@@ -102,6 +109,8 @@ def test_hints_name_each_cause() -> None:
     assert "reversed" in hints["extraction"]
     assert "2 passages" in hints["chunking"]
     assert "off here: alef, ta_marbuta" in hints["normalization"]
+    assert "lam_alef" not in hints["normalization"]
+    assert "prefixes" not in hints["normalization"]
     assert hints["numbers_dates"].endswith("21")
 
 
