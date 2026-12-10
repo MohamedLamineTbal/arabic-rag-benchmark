@@ -13,8 +13,19 @@ import numpy as np
 
 from arag.config import Config
 from arag.eval.bootstrap import Interval, bootstrap_mean, excludes_zero, paired_bootstrap_diff
+from arag.eval.failures import (
+    Failure,
+    FailureCause,
+    cause_counts,
+    cause_hints,
+    check_failure_causes,
+    is_miss,
+    load_failure_causes,
+    render_failures,
+    stale_causes,
+)
 from arag.eval.labels import map_relevance
-from arag.eval.metrics import Relevant, first_relevant_rank, query_metrics
+from arag.eval.metrics import Relevant, as_groups, first_relevant_rank, query_metrics
 from arag.eval.qrels import CATEGORIES, Question, check_questions, load_questions
 from arag.eval.report import render_summary
 from arag.ingest.extract import file_sha256
@@ -110,6 +121,51 @@ def resolve_labels(cfg: Config, passages: list[Passage]) -> tuple[list[Question]
         unmapped=unmapped,
     )
     return questions, labels
+
+
+def load_checked_causes(
+    cfg: Config, questions: list[Question]
+) -> dict[tuple[str, str], FailureCause]:
+    """Load the human-confirmed failure causes, or raise QuestionsError if invalid."""
+    causes, problems = load_failure_causes(cfg.paths.failure_causes_path)
+    problems += check_failure_causes(causes, questions)
+    if problems:
+        path = cfg.paths.failure_causes_path
+        raise QuestionsError(f"{path} is invalid:\n" + "\n".join(problems))
+    return causes
+
+
+def collect_failures(
+    results: dict[str, list[QueryResult]],
+    labels: Labels,
+    passages: dict[str, Passage],
+    cfg: Config,
+    causes: dict[tuple[str, str], FailureCause],
+) -> list[Failure]:
+    """Return every system's misses on answerable questions, with cause hints."""
+    settings = cfg.evaluation.failures
+    norms = {s.name: cfg.normalization_for(s) for s in cfg.evaluation.systems}
+    failures = []
+    for system, rows in results.items():
+        for r in rows:
+            q = r.question
+            relevant = labels.relevance.get(q.qid, set())
+            if q.category == "no_answer" or not is_miss(r.ranked, relevant, settings.k):
+                continue
+            expected = [labels.passages[pid] for pid in q.relevant]
+            hints = cause_hints(
+                q,
+                expected,
+                all(as_groups(relevant)),
+                norms[system],
+                settings.low_coverage,
+                cfg.language.mixed_min_share,
+            )
+            retrieved = [passages[pid] for pid in r.ranked[:TOP_SHOWN]]
+            failures.append(
+                Failure(system, q, expected, retrieved, hints, causes.get((q.qid, system)))
+            )
+    return failures
 
 
 def run_system(
@@ -287,11 +343,11 @@ def evaluate(
         scorer: cross-encoder override (tests pass a fake).
 
     Returns:
-        The run folder with run.json, config.yaml, metrics.json, per_query.csv and
-        summary.md.
+        The run folder with run.json, config.yaml, metrics.json, per_query.csv,
+        summary.md and failures.md.
 
     Raises:
-        QuestionsError: when the questions file is missing or invalid.
+        QuestionsError: when the questions or failure-causes file is missing or invalid.
         FileNotFoundError: when ingestion has not been run, for this chunking or the
             labels' chunking.
     """
@@ -301,6 +357,7 @@ def evaluate(
         raise FileNotFoundError(f"{passages_file} not found; run `arag ingest` first")
     passages = read_passages(passages_file)
     questions, labels = resolve_labels(cfg, passages)
+    causes = load_checked_causes(cfg, questions)
 
     # Models are loaded before any timing; a passed encoder (tests) serves every system.
     encoders = encoder if encoder is not None else shared_encoders(cfg.evaluation.systems, cfg)
@@ -339,8 +396,29 @@ def evaluate(
         "passages": file_sha256(passages_file),
         "questions": file_sha256(cfg.paths.qrels_path),
     }
-    (run_dir / "metrics.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     by_id = {p.passage_id: p for p in passages}
+    failures = collect_failures(results, labels, by_id, cfg, causes)
+    systems = list(results)
+    stale = stale_causes(failures, causes, systems)
+    summary["failures"] = {
+        "k": cfg.evaluation.failures.k,
+        "counts": cause_counts(failures),
+        "confirmed_but_found": [f"{c.qid}:{c.system}" for c in stale],
+    }
+    (run_dir / "metrics.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     write_per_query(run_dir / "per_query.csv", results, by_id, labels)
+    answerable = {
+        s: sum(r.question.category != "no_answer" for r in rows) for s, rows in results.items()
+    }
+    (run_dir / "failures.md").write_text(
+        render_failures(
+            failures,
+            answerable,
+            cfg.evaluation.failures.k,
+            stale,
+            cfg.evaluation.failures.excerpt_words,
+        ),
+        encoding="utf-8",
+    )
     (run_dir / "summary.md").write_text(render_summary(summary), encoding="utf-8")
     return run_dir

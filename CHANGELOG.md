@@ -11,6 +11,14 @@ All notable changes. Dates are when a step is merged into `main`.
 - `configs/vector_store_qdrant.yaml`: the default experiment on Qdrant, to check that a
   run on the real corpus gives the same numbers.
 
+## Unreleased: failure analysis
+
+- Every run writes `failures.md`: each answerable question a system missed in the top
+  10, with expected and retrieved passages and automatic cause hints, plus counts per
+  cause, system and category (#9).
+- Causes are confirmed by a person in `data/qrels/failure_causes.jsonl`; checked by
+  `validate-questions` and protected by the guard hook (decision 012).
+
 ## Unreleased: chunking strategies
 
 - `chunking.strategy`: `sentences` (as before) or `articles` (never cross a legal
