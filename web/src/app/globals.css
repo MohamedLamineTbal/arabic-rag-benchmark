@@ -152,6 +152,7 @@ table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
 th, td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: start; vertical-align: top; }
 th { font-weight: 600; background: var(--surface-2); }
 td.num, th.num { text-align: end; font-variant-numeric: tabular-nums; }
+td.num { white-space: nowrap; }
 .table-wrap { overflow-x: auto; }
 
 .progress { height: 8px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }

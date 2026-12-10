@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from arag.config import RetrieverName
+from arag.config import ChunkingConfig, RetrieverName, SystemConfig
 from arag.datasets import Collection, DocumentUpload
 from arag.documents import Document
 from arag.eval.qrels import Category, Question
@@ -121,7 +121,75 @@ class EvaluationRequest(Request):
     name: str = Field(pattern=NAME_PATTERN, description="Short run name used in the run id.")
 
 
+class DenseModelInfo(BaseModel):
+    key: str = Field(description="`default` (retrieval.dense) or a retrieval.dense_variants key.")
+    model: str
+    revision: str
+
+
+class RerankInfo(BaseModel):
+    model: str
+    revision: str
+    first_stage: Literal["bm25", "dense", "hybrid"]
+    candidates: int
+
+
+class LabelsInfo(BaseModel):
+    chunking: str = Field(description="Tag of the chunking the question labels refer to.")
+    settings: ChunkingConfig
+    min_overlap: float | None = Field(
+        description="Word overlap used to map labels to another chunking; None: not mapped."
+    )
+
+
+class ConfigDetail(BaseModel):
+    """What the Experiment Lab can change in a config, and the config as written."""
+
+    name: str
+    yaml: str
+    chunking: ChunkingConfig
+    labels: LabelsInfo
+    systems: list[SystemConfig]
+    baseline: str
+    dense_models: list[DenseModelInfo]
+    rerank: RerankInfo | None
+    top_k: int
+    ks: list[int]
+    headline_metric: str
+
+
+class ConfigDraft(Request):
+    """A new config: a copy of `base` with the lab's choices. Paths, questions and
+    labels always come from the base config.
+    """
+
+    name: str = Field(pattern=NAME_PATTERN, description="New config name; never overwrites.")
+    base: str | None = Field(
+        default=None, pattern=NAME_PATTERN, description="Config to copy; default: the served one."
+    )
+    description: str = Field(default="", max_length=500, description="Written as a comment.")
+    chunking: ChunkingConfig | None = Field(default=None, description="None: keep the base's.")
+    systems: list[SystemConfig] | None = Field(default=None, description="None: keep the base's.")
+    baseline: str | None = Field(default=None, description="None: keep the base's.")
+    rerank_first_stage: Literal["bm25", "dense", "hybrid"] | None = None
+    rerank_candidates: int | None = Field(default=None, gt=0)
+    labels_min_overlap: float | None = Field(
+        default=None,
+        gt=0.0,
+        le=1.0,
+        description="Required when the chunking differs from the labels' chunking "
+        "(decision 009); chosen by the person, never defaulted.",
+    )
+
+
+class SavedConfig(BaseModel):
+    name: str
+    base: str
+    info: ConfigInfo
+
+
 JobStatus = Literal["running", "succeeded", "failed"]
+JobStage = Literal["ingesting", "evaluating", "finished"]
 
 
 class EvaluationJob(BaseModel):
@@ -131,6 +199,9 @@ class EvaluationJob(BaseModel):
     config: str
     name: str
     status: JobStatus
+    stage: JobStage = Field(
+        default="evaluating", description="ingesting passages first, then evaluating."
+    )
     started_at: str
     finished_at: str | None = None
     run_id: str | None = None

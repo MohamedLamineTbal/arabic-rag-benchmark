@@ -35,6 +35,7 @@ def test_health_and_docs(client: TestClient) -> None:
     assert {
         "/health",
         "/configs",
+        "/configs/{name}",
         "/search",
         "/runs",
         "/runs/{run_id}",
@@ -56,6 +57,7 @@ def test_write_routes(client: TestClient) -> None:
     assert writes - question_writes == {
         "/search",
         "/evaluations",
+        "/configs",  # writes configs only
         "/collections",
         "/collections/{collection_id}/documents",
         "/collections/{collection_id}/ingest",
@@ -144,3 +146,31 @@ def test_create_app_needs_api_section(served: Path) -> None:
     served.write_text(yaml.safe_dump(data), encoding="utf-8")
     with pytest.raises(ValueError, match="api"):
         create_app(served)
+
+
+def test_save_a_config_from_the_lab_then_evaluate_it(client: TestClient, served: Path) -> None:
+    detail = client.get("/configs/test").json()
+    assert detail["baseline"] == "bm25" and detail["dense_models"][0]["key"] == "default"
+    bm25 = {"name": "bm25", "retriever": "bm25"}
+    raw = {"name": "bm25_raw", "retriever": "bm25", "normalization": {"alef": False}}
+    draft = {"name": "lab1", "base": "test", "systems": [bm25, raw], "baseline": "bm25"}
+    saved = client.post("/configs", json=draft)
+    assert saved.status_code == 201, saved.json()
+    assert saved.json()["info"]["systems"][1]["name"] == "bm25_raw"
+    assert client.post("/configs", json=draft).status_code == 409
+    assert (
+        client.post("/configs", json={**draft, "name": "x", "baseline": "nope"}).status_code == 422
+    )
+    assert client.post("/configs", json={**draft, "name": "x", "paths": {}}).status_code == 422
+
+    job = client.post("/evaluations", json={"config": "lab1", "name": "lab"}).json()
+    for _ in range(600):
+        job = client.get(f"/evaluations/{job['job_id']}").json()
+        if job["status"] != "running":
+            break
+        time.sleep(0.05)
+    assert job["status"] == "succeeded" and job["stage"] == "finished", job
+
+
+def test_config_detail_unknown(client: TestClient) -> None:
+    assert client.get("/configs/nope").status_code == 404

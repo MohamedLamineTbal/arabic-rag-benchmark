@@ -9,6 +9,13 @@ All notable changes. Dates are when a step is merged into `main`.
 - Retrieval Playground: one question, methods side by side, scores, rank changes
   against a reference method, extraction flags, and whether the labelled evidence
   was retrieved (#17).
+- Experiment Lab: copy a config, change chunking, methods, embedding models,
+  baseline and reranker, save it as a new config file, run it, watch its stage and
+  open the results; run list and run pages (#18).
+- API: `GET /configs/{name}` and `POST /configs` save a config from a base, never
+  overwriting and never changing paths, questions or labels; a new chunking needs a
+  label overlap chosen by the person (decision 019). Evaluation jobs ingest missing
+  passages first and report their stage.
 - The browser calls `/api/*`, which the Next.js server forwards to `ARAG_API_URL`;
   `make web-install`, `make web` and `make web-check`; a CI job lints, type-checks,
   tests and builds the app.

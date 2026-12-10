@@ -18,10 +18,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, BinaryIO
 
+import yaml
+
 from arag import datasets
+from arag.api.drafts import apply_draft, describe_detail, labels_chunking, render_yaml
 from arag.api.schemas import (
     NAME_PATTERN,
     CollectionDetail,
+    ConfigDetail,
+    ConfigDraft,
     ConfigInfo,
     EvaluationJob,
     FailureReport,
@@ -37,6 +42,7 @@ from arag.api.schemas import (
     Questions,
     RunDetail,
     RunSummary,
+    SavedConfig,
     SearchResponse,
     SystemInfo,
 )
@@ -54,7 +60,7 @@ from arag.datasets import Collection, DocumentUpload
 from arag.documents import Document
 from arag.eval.qrels import Question, check_questions, load_questions
 from arag.eval.runner import evaluate
-from arag.ingest.pipeline import passages_path
+from arag.ingest.pipeline import ingest_all, passages_path
 from arag.passages import read_passages
 from arag.retrievers.dense import Encoder
 from arag.retrievers.rerank import Scorer
@@ -62,6 +68,7 @@ from arag.retrievers.rerank import Scorer
 logger = logging.getLogger(__name__)
 
 Runner = Callable[[Config, Path, str], Path]
+Ingester = Callable[[Config], None]
 NAME = re.compile(NAME_PATTERN)
 
 
@@ -135,6 +142,43 @@ class ConfigRegistry:
     def resolve_name(self, name: str | None) -> str:
         """Return the name a request means: the served config's name when None."""
         return self.served_name if name is None else name
+
+    def detail(self, name: str) -> ConfigDetail:
+        """Describe what the Experiment Lab may change in a named config.
+
+        Raises:
+            NotFoundError: unknown config.
+            ValueError: invalid config.
+        """
+        path = self.path(name)
+        return describe_detail(name, path.read_text(encoding="utf-8"), load_config(path))
+
+    def save(self, draft: ConfigDraft) -> SavedConfig:
+        """Write a new config next to the others: a copy of the base with the draft applied.
+
+        The file is validated before it is written and never replaces an existing one.
+
+        Raises:
+            NotFoundError: unknown base config.
+            ConflictError: a config of that name exists.
+            ValueError: the result is not a valid config.
+        """
+        base_name = self.resolve_name(draft.base)
+        base_path = self.path(draft.base)
+        if draft.name in self.names():
+            raise ConflictError(f"config {draft.name!r} exists; configs are never overwritten")
+        base_raw = yaml.safe_load(base_path.read_text(encoding="utf-8"))
+        data = apply_draft(base_raw, load_config(base_path), draft)
+        Config.model_validate(data)  # raises ValueError with every problem
+        target = self.folder / f"{draft.name}.yaml"
+        try:
+            with target.open("x", encoding="utf-8") as f:
+                f.write(render_yaml(data, base_name, draft.description))
+        except FileExistsError:
+            raise ConflictError(f"config {draft.name!r} exists") from None
+        return SavedConfig(
+            name=draft.name, base=base_name, info=describe_config(draft.name, target, False)
+        )
 
 
 def describe_config(name: str, path: Path, served: bool) -> ConfigInfo:
@@ -353,13 +397,35 @@ class RunStore:
         )
 
 
+def ingest_missing(cfg: Config) -> None:
+    """Write the passages a run needs and that do not exist yet.
+
+    That is the config's chunking and, when labels are mapped from another chunking,
+    that one too. Only passages files are written: the committed ingestion report is
+    left as it is.
+    """
+    needed = [cfg, cfg.model_copy(update={"chunking": labels_chunking(cfg)})]
+    for one in needed:
+        if not passages_path(one).is_file():
+            logger.info("ingesting %s", one.chunking.tag())
+            ingest_all(one)
+
+
 class EvaluationJobs:
     """Evaluations started from the API, run in the background one at a time."""
 
-    def __init__(self, registry: ConfigRegistry, runner: Runner = evaluate) -> None:
-        """Args: registry: the configs requests may name. runner: runs one evaluation."""
+    def __init__(
+        self,
+        registry: ConfigRegistry,
+        runner: Runner = evaluate,
+        ingester: Ingester = ingest_missing,
+    ) -> None:
+        """Args: registry: the configs requests may name. runner: runs one evaluation.
+        ingester: writes missing passages before the run.
+        """
         self.registry = registry
         self.runner = runner
+        self.ingester = ingester
         self._jobs: dict[str, EvaluationJob] = {}
         self._threads: dict[str, threading.Thread] = {}
         self._lock = threading.Lock()
@@ -403,14 +469,20 @@ class EvaluationJobs:
     def _run(self, job_id: str, cfg: Config, path: Path, name: str) -> None:
         update: dict[str, Any]
         try:
+            if not _ingested(cfg):
+                self._set(job_id, {"stage": "ingesting"})
+                self.ingester(cfg)
+                self._set(job_id, {"stage": "evaluating"})
             run_dir = self.runner(cfg, path, name)
             update = {"status": "succeeded", "run_id": run_dir.name}
         except Exception as exc:  # any failure is reported on the job, never lost
             logger.exception("evaluation %s failed", job_id)
             update = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+        self._set(job_id, {**update, "stage": "finished", "finished_at": now_iso()})
+
+    def _set(self, job_id: str, update: dict[str, Any]) -> None:
         with self._lock:
-            done = self._jobs[job_id].model_copy(update={**update, "finished_at": now_iso()})
-            self._jobs[job_id] = done
+            self._jobs[job_id] = self._jobs[job_id].model_copy(update=update)
 
     def list_all(self) -> list[EvaluationJob]:
         """Return every job, newest first."""
@@ -434,6 +506,11 @@ class EvaluationJobs:
         if thread is not None:
             thread.join(timeout)
         return self.get(job_id)
+
+
+def _ingested(cfg: Config) -> bool:
+    labels = cfg.model_copy(update={"chunking": labels_chunking(cfg)})
+    return passages_path(cfg).is_file() and passages_path(labels).is_file()
 
 
 _questions_lock = threading.Lock()  # appends to one questions file never interleave

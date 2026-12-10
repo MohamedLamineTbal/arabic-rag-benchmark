@@ -195,7 +195,8 @@ section.
 | `POST /search` | passages per system, with text, pages, language, flags and scores |
 | `GET /runs`, `/runs/{id}` | finished runs; a run's files exactly as written |
 | `GET /runs/{id}/queries`, `/runs/{id}/failures` | per-query rows, failure report |
-| `POST /evaluations`, `GET /evaluations[/{job_id}]` | run an evaluation in the background, one at a time |
+| `POST /evaluations`, `GET /evaluations[/{job_id}]` | run an evaluation in the background, one at a time; missing passages are ingested first |
+| `GET /configs/{name}`, `POST /configs` | what the Experiment Lab can change; save a new config from a base (decision 019) |
 | `GET/POST /collections`, `GET /collections/{id}` | document collections, their documents and last ingestion report |
 | `POST /collections/{id}/documents` | upload a PDF (multipart) with its source, license and date |
 | `POST /collections/{id}/ingest` | ingest a collection with a config's extraction and chunking |
@@ -217,7 +218,9 @@ make web-install && make web    # http://localhost:3000
 A Next.js app in [web/](web/README.md) over the HTTP API. The **Retrieval
 Playground** asks one question with several methods side by side: passages with
 scores, rank changes against a reference method, extraction flags, and whether the
-labelled evidence was retrieved. Arabic is shown right to left; light and dark mode
+labelled evidence was retrieved. The **Experiment Lab** copies a config, changes
+chunking, methods, embedding models and the reranker, saves it as a new config file,
+runs it and opens the results. Arabic is shown right to left; light and dark mode
 follow the system or a toggle. The browser calls `/api/*` and the Next.js server
 forwards to `ARAG_API_URL`.
 
