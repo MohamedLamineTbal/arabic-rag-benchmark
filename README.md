@@ -177,6 +177,29 @@ by side (with scores, languages and extraction warnings), write questions and ti
 the passages that answer them (the app only saves what you entered, and refuses
 anything the validator rejects), and browse past evaluation runs.
 
+## HTTP API
+
+```bash
+make install-api   # adds FastAPI and uvicorn (the `api` extra)
+make serve         # http://127.0.0.1:8000, interactive docs at /docs
+```
+
+A backend for the web platform, over the same engine as the CLI (decision 010).
+Host, port, CORS origins and the default number of results are the config's `api`
+section.
+
+| Route | What it does |
+|---|---|
+| `GET /health` | status, version, served config |
+| `GET /configs` | the configs next to the served one, their systems, ingested or not |
+| `POST /search` | passages per system, with text, pages, language, flags and scores |
+| `GET /runs`, `/runs/{id}` | finished runs; a run's files exactly as written |
+| `GET /runs/{id}/queries`, `/runs/{id}/failures` | per-query rows, failure report |
+| `POST /evaluations`, `GET /evaluations[/{job_id}]` | run an evaluation in the background, one at a time |
+
+Requests name configs and runs, never file paths, and no route writes questions or
+labels.
+
 ## Writing the questions
 
 Questions and relevance labels are written by hand. `arag search` and `arag show`
@@ -191,7 +214,7 @@ prompts/           versioned prompts for answer generation
 data/documents.csv  the ten source documents
 data/raw/           downloaded PDFs (not committed) and SOURCES.md
 data/qrels/         hand-written questions
-src/arag/           ingest/, normalize/, retrievers/, eval/, generate/, cli.py
+src/arag/           ingest/, normalize/, retrievers/, eval/, generate/, app/, api/, cli.py
 tests/              unit tests, fixture PDFs, end-to-end test
 docs/               ingestion report, dataset card, experiment log, decisions/
 ```

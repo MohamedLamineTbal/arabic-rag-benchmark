@@ -1,4 +1,4 @@
-.PHONY: install install-dense install-qdrant install-app install-llm app test test-all lint typecheck check hooks format
+.PHONY: install install-dense install-qdrant install-app install-llm install-api app serve test test-all lint typecheck check hooks format
 
 install:
 	uv sync
@@ -17,6 +17,12 @@ install-app:
 
 app:
 	uv run arag app --config configs/default.yaml
+
+install-api:
+	uv sync --extra api
+
+serve:
+	uv run arag serve --config configs/default.yaml
 
 format:
 	uv run ruff format .

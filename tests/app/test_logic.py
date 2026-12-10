@@ -9,6 +9,7 @@ from arag.app.logic import (
     category_counts,
     list_runs,
     load_run,
+    runnable_systems,
     save_question,
     suggest_qid,
 )
@@ -152,6 +153,15 @@ def test_titles_come_from_documents_csv(tmp_config: Config) -> None:
         encoding="utf-8",
     )
     assert SearchService(tmp_config).titles == {"d": "Labor Law"}
+
+
+def test_runnable_systems_without_model_libraries(
+    tmp_config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("arag.app.logic.dense_installed", lambda: False)
+    assert runnable_systems(tmp_config) == ["bm25"]
+    assert runnable_systems(tmp_config, has_encoder=True) == ["bm25", "dense", "hybrid"]
+    assert runnable_systems(tmp_config, True, True) == ["bm25", "dense", "hybrid", "hybrid_rerank"]
 
 
 def _generation_config(tmp_path: Path) -> Config:

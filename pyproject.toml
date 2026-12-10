@@ -23,6 +23,11 @@ dense = [
 app = [
     "gradio>=6.33.0",
 ]
+api = [
+    "fastapi>=0.165.2",
+    "httpx2>=2.18.1",
+    "uvicorn>=0.56.0",
+]
 llm = [
     "anthropic>=2.18.0",
 ]
@@ -55,7 +60,7 @@ files = ["src"]
 python_version = "3.12"
 
 [[tool.mypy.overrides]]
-module = ["anthropic", "anthropic.*", "gradio", "rank_bm25", "torch", "sentence_transformers", "pdfplumber", "fitz", "pymupdf", "qdrant_client", "qdrant_client.*"]
+module = ["anthropic", "anthropic.*", "gradio", "fastapi", "fastapi.*", "uvicorn", "rank_bm25", "torch", "sentence_transformers", "pdfplumber", "fitz", "pymupdf", "qdrant_client", "qdrant_client.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]
@@ -65,7 +70,7 @@ branch = true
 [tool.coverage.report]
 # Measured without the optional extras, as in CI (the Gradio UI is not importable there).
 # Raise it as coverage grows; never lower it to make a change pass.
-fail_under = 86
+fail_under = 88
 skip_covered = true
 
 [tool.pytest.ini_options]

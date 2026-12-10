@@ -52,6 +52,29 @@ def dense_installed() -> bool:
     return importlib.util.find_spec("sentence_transformers") is not None
 
 
+def runnable_systems(cfg: Config, has_encoder: bool = False, has_scorer: bool = False) -> list[str]:
+    """Return the names of the config's systems that can run here.
+
+    A system that needs a model runs when the optional `dense` extra is installed,
+    or when the model is passed in (tests pass fakes).
+
+    Args:
+        cfg: the experiment config.
+        has_encoder: an embedding model is passed in.
+        has_scorer: a cross-encoder is passed in.
+    """
+    installed = dense_installed()
+
+    def can_run(system: SystemConfig) -> bool:
+        if installed or not needs_model_extra(system, cfg):
+            return True
+        encoder_ok = has_encoder or not uses_dense(system, cfg)
+        scorer_ok = has_scorer or not uses_rerank(system)
+        return encoder_ok and scorer_ok
+
+    return [s.name for s in cfg.evaluation.systems if can_run(s)]
+
+
 class SearchService:
     """Builds each configured system once, on first use, and searches with it."""
 
@@ -92,16 +115,7 @@ class SearchService:
 
     def systems(self) -> list[str]:
         """Return the names of the systems that can run here."""
-        installed = dense_installed()
-
-        def can_run(system: SystemConfig) -> bool:
-            if installed or not needs_model_extra(system, self.cfg):
-                return True
-            has_encoder = self._encoder is not None or not uses_dense(system, self.cfg)
-            has_scorer = self._scorer is not None or not uses_rerank(system)
-            return has_encoder and has_scorer
-
-        return [s.name for s in self.cfg.evaluation.systems if can_run(s)]
+        return runnable_systems(self.cfg, self._encoder is not None, self._scorer is not None)
 
     def user_system(self) -> str:
         """Return the system end users search with: the configured one if it can run here."""

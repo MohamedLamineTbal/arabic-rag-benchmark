@@ -1,0 +1,135 @@
+"""HTTP routes, through FastAPI's test client (skipped without the `api` extra)."""
+
+import time
+from pathlib import Path
+
+import pytest
+import yaml
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx2")
+
+from fastapi.testclient import TestClient
+
+from arag.api.app import create_app
+from arag.config import load_config
+from tests.api.helpers import fake_runner, make_project
+from tests.retrievers.helpers import FakeEncoder, FakeScorer
+
+
+@pytest.fixture
+def served(tmp_path: Path) -> Path:
+    return make_project(tmp_path)
+
+
+@pytest.fixture
+def client(served: Path) -> TestClient:
+    return TestClient(create_app(served, FakeEncoder(), FakeScorer(), fake_runner()))
+
+
+def test_health_and_docs(client: TestClient) -> None:
+    health = client.get("/health").json()
+    assert health["status"] == "ok" and health["config"] == "test"
+    assert client.get("/docs").status_code == 200
+    paths = client.get("/openapi.json").json()["paths"]
+    assert set(paths) == {
+        "/health",
+        "/configs",
+        "/search",
+        "/runs",
+        "/runs/{run_id}",
+        "/runs/{run_id}/queries",
+        "/runs/{run_id}/failures",
+        "/evaluations",
+        "/evaluations/{job_id}",
+    }
+
+
+def test_no_route_writes_questions(client: TestClient) -> None:
+    paths = client.get("/openapi.json").json()["paths"]
+    writes = {p for p, ops in paths.items() if set(ops) & {"post", "put", "patch", "delete"}}
+    assert writes == {"/search", "/evaluations"}
+
+
+def test_configs(client: TestClient) -> None:
+    (config,) = client.get("/configs").json()
+    assert config["name"] == "test" and config["served"] and config["ingested"]
+    assert [s["name"] for s in config["systems"]] == ["bm25", "dense", "hybrid", "hybrid_rerank"]
+
+
+def test_search(client: TestClient) -> None:
+    response = client.post("/search", json={"query": "إجازة سنوية", "systems": ["dense"], "k": 2})
+    assert response.status_code == 200
+    hits = response.json()["results"]["dense"]
+    assert len(hits) == 2
+    assert set(hits[0]["passage"]) >= {"text", "page_start", "page_end", "lang", "flags"}
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        ({"query": "x", "config": "../../etc/passwd"}, 422),  # not a config name
+        ({"query": "x", "config": "missing"}, 404),
+        ({"query": "x", "systems": ["nope"]}, 422),
+        ({"query": "x", "k": 100_000}, 422),
+        ({"query": ""}, 422),
+        ({"query": "x", "path": "/tmp"}, 422),  # unknown fields are refused
+    ],
+)
+def test_search_errors(client: TestClient, body: dict[str, object], status: int) -> None:
+    response = client.post("/search", json=body)
+    assert response.status_code == status
+    assert "detail" in response.json()
+
+
+def test_search_unknown_config_not_ingested(tmp_path: Path) -> None:
+    served = make_project(tmp_path, ingest=False)
+    client = TestClient(create_app(served, FakeEncoder(), FakeScorer(), fake_runner()))
+    assert client.post("/search", json={"query": "x"}).status_code == 409
+
+
+def test_evaluate_then_read_the_run(client: TestClient) -> None:
+    started = client.post("/evaluations", json={"name": "api"})
+    assert started.status_code == 202
+    job_id = started.json()["job_id"]
+    job = None
+    for _ in range(600):
+        job = client.get(f"/evaluations/{job_id}").json()
+        if job["status"] != "running":
+            break
+        time.sleep(0.05)
+    assert job is not None and job["status"] == "succeeded", job
+    run_id = job["run_id"]
+    assert [j["job_id"] for j in client.get("/evaluations").json()] == [job_id]
+
+    assert [r["run_id"] for r in client.get("/runs").json()] == [run_id]
+    detail = client.get(f"/runs/{run_id}").json()
+    assert detail["metrics"]["n_questions"] == 3
+    rows = client.get(f"/runs/{run_id}/queries", params={"system": "bm25"}).json()["rows"]
+    assert [r["qid"] for r in rows] == ["t1", "t2", "t3"]
+    assert "failures_md" in client.get(f"/runs/{run_id}/failures").json()
+
+
+def test_unknown_run_and_job(client: TestClient) -> None:
+    assert client.get("/runs/nope").status_code == 404
+    assert client.get("/runs/..%2F..%2Fetc/queries").status_code == 404
+    assert client.get("/evaluations/job-9999").status_code == 404
+    assert client.post("/evaluations", json={"name": "a/b"}).status_code == 422
+
+
+def test_cors_allows_configured_origins_only(client: TestClient, served: Path) -> None:
+    allowed = load_config(served).api.cors_origins[0]  # type: ignore[union-attr]
+    ok = client.options(
+        "/search", headers={"Origin": allowed, "Access-Control-Request-Method": "POST"}
+    )
+    assert ok.headers.get("access-control-allow-origin") == allowed
+    other = client.get("/health", headers={"Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in other.headers
+
+
+def test_create_app_needs_api_section(served: Path) -> None:
+    data = yaml.safe_load(served.read_text(encoding="utf-8"))
+    del data["api"]
+    served.write_text(yaml.safe_dump(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="api"):
+        create_app(served)

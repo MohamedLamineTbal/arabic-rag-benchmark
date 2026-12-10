@@ -110,3 +110,11 @@ app:
   search_system: hybrid    # the method end users search with in `arag app`
   results: 5               # passages shown per search
   preview_chars: 600       # longer passages are cut to this many characters
+
+api:                       # the HTTP API (`arag serve`, interactive docs at /docs)
+  host: 127.0.0.1          # local only; nothing is exposed to the network by default
+  port: 8000
+  cors_origins:            # the local web frontend (Next.js dev server)
+    - http://localhost:3000
+    - http://127.0.0.1:3000
+  search_results: 10       # passages per system when a search names no k

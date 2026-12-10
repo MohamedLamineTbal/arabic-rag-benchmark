@@ -1,0 +1,248 @@
+"""The API's service layer, tested without the optional `api` extra."""
+
+import csv
+import json
+import os
+import threading
+from pathlib import Path
+
+import pytest
+import yaml
+
+from arag.api.service import (
+    ConfigRegistry,
+    ConflictError,
+    EvaluationJobs,
+    NotFoundError,
+    RunStore,
+    SearchPool,
+    build_state,
+    describe_configs,
+)
+from arag.config import Config, load_config
+from arag.ingest.pipeline import passages_path
+from arag.passages import Passage, write_passages
+from tests.api.helpers import fake_runner, make_project
+from tests.retrievers.helpers import FakeEncoder, FakeScorer, corpus
+
+
+@pytest.fixture
+def served(tmp_path: Path) -> Path:
+    return make_project(tmp_path)
+
+
+@pytest.fixture
+def registry(served: Path) -> ConfigRegistry:
+    return ConfigRegistry(served)
+
+
+def _pool(registry: ConfigRegistry, default_k: int = 2) -> SearchPool:
+    return SearchPool(registry, default_k, FakeEncoder(), FakeScorer())
+
+
+def test_registry_names_only_configs_next_to_the_served_one(served: Path) -> None:
+    (served.parent / "other.yaml").write_text(served.read_text(encoding="utf-8"))
+    (served.parent / "notes.txt").write_text("not a config")
+    registry = ConfigRegistry(served)
+    assert registry.names() == ["other", "test"]
+    assert registry.path(None) == served.resolve()
+    assert registry.path("other") == served.parent.resolve() / "other.yaml"
+    assert registry.resolve_name(None) == "test"
+
+
+@pytest.mark.parametrize("name", ["../test", "missing", "/etc/passwd", "test.yaml", ""])
+def test_registry_refuses_paths_and_unknown_names(registry: ConfigRegistry, name: str) -> None:
+    with pytest.raises(NotFoundError):
+        registry.path(name)
+
+
+def test_describe_configs(served: Path, registry: ConfigRegistry) -> None:
+    data = yaml.safe_load(served.read_text(encoding="utf-8"))
+    data["chunking"]["target_words"] = 99
+    (served.parent / "small.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+    (served.parent / "broken.yaml").write_text("seed: not-a-number\n", encoding="utf-8")
+    infos = {c.name: c for c in describe_configs(registry)}
+    assert list(infos) == ["broken", "small", "test"]
+    assert not infos["broken"].valid and infos["broken"].error
+    assert infos["small"].valid and not infos["small"].ingested and not infos["small"].served
+    test = infos["test"]
+    assert test.served and test.ingested and test.baseline == "bm25"
+    assert [s.name for s in test.systems] == ["bm25", "dense", "hybrid", "hybrid_rerank"]
+    assert test.systems[0].available
+
+
+def test_describe_configs_marks_systems_needing_models(
+    registry: ConfigRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("arag.app.logic.dense_installed", lambda: False)
+    (test,) = describe_configs(registry)
+    assert {s.name: s.available for s in test.systems} == {
+        "bm25": True,
+        "dense": False,
+        "hybrid": False,
+        "hybrid_rerank": False,
+    }
+
+
+def test_search_defaults_to_the_end_user_system(registry: ConfigRegistry) -> None:
+    response = _pool(registry).search("إجازة سنوية", None, None, None)
+    assert response.config == "test" and response.k == 2
+    assert list(response.results) == ["hybrid"]  # app.search_system
+    assert len(response.results["hybrid"]) == 2
+
+
+def test_search_returns_passages_with_pages_lang_flags_and_scores(
+    registry: ConfigRegistry,
+) -> None:
+    response = _pool(registry).search("إجازة سنوية", "test", ["bm25", "dense"], 3)
+    top = response.results["bm25"][0]
+    assert top.rank == 1 and top.score > 0
+    assert top.passage.model_dump() == {
+        **corpus()[0].model_dump(),
+        "title": None,  # no documents CSV in the test project
+    }
+    assert len(response.results["dense"]) == 3
+
+
+def test_search_errors(registry: ConfigRegistry, tmp_path: Path) -> None:
+    pool = _pool(registry)
+    with pytest.raises(ValueError, match="top_k"):
+        pool.search("x", None, ["bm25"], 10_000)
+    with pytest.raises(ValueError, match="unknown"):
+        pool.search("x", None, ["nope"], 1)
+    with pytest.raises(NotFoundError):
+        pool.search("x", "../../etc", None, 1)
+
+
+def test_search_needs_ingestion(tmp_path: Path) -> None:
+    pool = _pool(ConfigRegistry(make_project(tmp_path, ingest=False)))
+    with pytest.raises(ConflictError, match="ingest"):
+        pool.search("x", None, ["bm25"], 1)
+
+
+def test_search_reloads_passages_after_ingestion(served: Path, registry: ConfigRegistry) -> None:
+    pool = _pool(registry)
+    assert pool.search("customer", None, ["bm25"], 1).results["bm25"][0].passage.doc_id == "d"
+    cfg = load_config(served)
+    new = Passage(
+        passage_id="n1", doc_id="new", lang="en", page_start=2, page_end=2,
+        text="customer data", flags=["broken"],
+    )  # fmt: skip
+    path = passages_path(cfg)
+    write_passages([*corpus(), new], path)
+    stat = path.stat()
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+    hits = pool.search("customer", None, ["bm25"], 5).results["bm25"]
+    new_hit = next(h for h in hits if h.passage.passage_id == "n1")
+    assert new_hit.passage.flags == ["broken"]
+
+
+def _cfg(served: Path) -> Config:
+    return load_config(served)
+
+
+def _run(served: Path, name: str = "api") -> Path:
+    return fake_runner()(_cfg(served), served, name)
+
+
+def test_runs_empty(served: Path) -> None:
+    store = RunStore(_cfg(served).paths.results_dir)
+    assert store.list_all() == []
+    with pytest.raises(NotFoundError):
+        store.get("nope")
+
+
+def test_runs_read_as_written(served: Path) -> None:
+    run_dir = _run(served)
+    store = RunStore(_cfg(served).paths.results_dir)
+    (summary,) = store.list_all()
+    assert summary.run_id == run_dir.name
+    assert summary.systems == ["bm25", "dense", "hybrid", "hybrid_rerank"]
+    assert summary.n_questions == 3 and summary.headline_metric == "recall@5"
+
+    detail = store.get(run_dir.name)
+    assert detail.metrics == json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+    assert detail.run == json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert detail.summary_md == (run_dir / "summary.md").read_text(encoding="utf-8")
+    assert detail.config_yaml == served.read_text(encoding="utf-8")
+    assert "per_query.csv" in detail.files
+
+    rows = store.queries(run_dir.name)
+    with (run_dir / "per_query.csv").open(encoding="utf-8", newline="") as f:
+        assert rows.rows == list(csv.DictReader(f))
+    assert len(rows.rows) == 12  # 4 systems x 3 questions, no_answer rows kept
+    only = store.queries(run_dir.name, system="bm25", category="no_answer")
+    assert [(r["system"], r["qid"]) for r in only.rows] == [("bm25", "t3")]
+
+    failures = store.failures(run_dir.name)
+    assert failures.failures_md == (run_dir / "failures.md").read_text(encoding="utf-8")
+    assert detail.metrics is not None
+    assert failures.counts == detail.metrics["failures"]
+
+
+def test_run_without_failure_report(served: Path) -> None:
+    run_dir = _run(served)
+    (run_dir / "failures.md").unlink()
+    with pytest.raises(NotFoundError, match="failure report"):
+        RunStore(run_dir.parent).failures(run_dir.name)
+
+
+def test_evaluation_job_succeeds(registry: ConfigRegistry) -> None:
+    jobs = EvaluationJobs(registry, fake_runner())
+    job = jobs.start(None, "from_api")
+    assert job.status == "running" and job.config == "test"
+    done = jobs.wait(job.job_id, timeout=60)
+    assert done.status == "succeeded", done.error
+    assert done.run_id is not None and done.run_id.endswith("_from_api")
+    assert done.finished_at is not None
+    assert jobs.list_all() == [done]
+
+
+def test_evaluation_job_reports_failures(tmp_path: Path) -> None:
+    jobs = EvaluationJobs(ConfigRegistry(make_project(tmp_path, questions=False)), fake_runner())
+    done = jobs.wait(jobs.start(None, "x").job_id, timeout=60)
+    assert done.status == "failed"
+    assert done.error is not None and "QuestionsError" in done.error
+
+
+def test_one_evaluation_at_a_time(registry: ConfigRegistry) -> None:
+    release = threading.Event()
+
+    def slow(cfg: Config, path: Path, name: str) -> Path:
+        release.wait(10)
+        return path.parent / f"run_{name}"
+
+    jobs = EvaluationJobs(registry, slow)
+    first = jobs.start(None, "a")
+    with pytest.raises(ConflictError, match="one at a time"):
+        jobs.start(None, "b")
+    release.set()
+    assert jobs.wait(first.job_id, 10).status == "succeeded"
+    second = jobs.start(None, "b")
+    assert jobs.wait(second.job_id, 10).run_id == "run_b"
+    assert [j.job_id for j in jobs.list_all()] == ["job-0002", "job-0001"]
+
+
+def test_evaluation_request_errors(registry: ConfigRegistry) -> None:
+    jobs = EvaluationJobs(registry, fake_runner())
+    with pytest.raises(ValueError, match="run name"):
+        jobs.start(None, "../escape")
+    with pytest.raises(NotFoundError):
+        jobs.start("missing", "x")
+    with pytest.raises(NotFoundError):
+        jobs.get("job-9999")
+    assert jobs.list_all() == []
+
+
+def test_build_state_needs_api_section(served: Path) -> None:
+    data = yaml.safe_load(served.read_text(encoding="utf-8"))
+    del data["api"]
+    served.write_text(yaml.safe_dump(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="api"):
+        build_state(served)
+
+
+def test_build_state(served: Path) -> None:
+    state = build_state(served, FakeEncoder(), FakeScorer(), fake_runner())
+    assert state.registry.served_name == "test"
+    assert state.search.default_k == state.served.api.search_results  # type: ignore[union-attr]
