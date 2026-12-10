@@ -15,6 +15,15 @@ All notable changes. Dates are when a step is merged into `main`.
   section, and a cited answer above the passages in the app's search page.
   `configs/generation.yaml` answers from bm25 and hybrid_rerank passages (#12).
 
+## Unreleased: lam-alef repair and article prefix rules
+
+- Two normalization rules, each its own config switch and off in every shipped config:
+  `lam_alef` repairs the lam-alef order swapped by PDF extraction (األجر → الأجر,
+  ال → لا) and `prefixes` strips the article and its light proclitics (الإجازة →
+  إجازة). Same rule for queries and passages; passages keep their text (decision 013).
+- `configs/normalization_ablation.yaml`: `bm25_only_lam_alef` and `bm25_only_prefixes`
+  against `bm25_none`. Their results wait for the human-written questions (#5).
+
 ## Unreleased: cross-lingual gap
 
 - Optional `pair` field in the questions file: an `ar_to_en` or `en_to_ar` question

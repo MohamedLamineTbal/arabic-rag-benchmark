@@ -66,8 +66,10 @@ flowchart LR
   for empty, reversed, broken and swapped-ligature text.
 - **Passages:** about 300 words, cut at sentence ends, tagged `ar`, `en` or `mixed`,
   carrying the quality flags of their pages.
-- **Normalization:** six Arabic rules, each switchable in the config, applied the same
-  way to questions and passages.
+- **Normalization:** six Arabic character rules, each switchable in the config, applied
+  the same way to questions and passages. Two more rules, off by default and measured
+  in the ablation: repair of the lam-alef swap from PDF extraction, and stripping the
+  article (ال and its light proclitics).
 - **Retrievers:** BM25 (`rank_bm25`), dense (`intfloat/multilingual-e5-small`,
   embeddings cached on disk), hybrid with reciprocal rank fusion, and a multilingual
   cross-encoder that reranks the top 50 hybrid results. Models are pinned to exact
@@ -194,8 +196,8 @@ experiment, including failed ones, in [docs/experiments.md](docs/experiments.md)
 - One annotator; no inter-annotator agreement yet.
 - Ten public documents; real internal documents (emails, tickets, spreadsheets) are
   not covered.
-- No Arabic stemming: BM25 misses الإجازة vs إجازة (the article prefix). This is kept as
-  a measured weakness, not hidden.
+- No Arabic stemming: BM25 misses الإجازة vs إجازة (the article prefix). An article
+  prefix rule exists but is off by default until it is measured on the questions.
 - Document licenses are not verified yet ([SOURCES.md](data/raw/SOURCES.md)); the PDFs
   are downloaded from their publishers, not redistributed.
 
