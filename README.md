@@ -66,12 +66,17 @@ flowchart LR
   for empty, reversed, broken and swapped-ligature text.
 - **Passages:** about 300 words, cut at sentence ends, tagged `ar`, `en` or `mixed`,
   carrying the quality flags of their pages.
-- **Normalization:** six Arabic rules, each switchable in the config, applied the same
-  way to questions and passages.
+- **Normalization:** six Arabic character rules, each switchable in the config, applied
+  the same way to questions and passages. Two more rules, off by default and measured
+  in the ablation: repair of the lam-alef swap from PDF extraction, and stripping the
+  article (ال and its light proclitics).
 - **Retrievers:** BM25 (`rank_bm25`), dense (`intfloat/multilingual-e5-small`,
   embeddings cached on disk), hybrid with reciprocal rank fusion, and a multilingual
   cross-encoder that reranks the top 50 hybrid results. Models are pinned to exact
   versions.
+- **Vector store:** exact cosine search in numpy by default; Qdrant (in memory, on disk
+  or a server) as an optional backend with the same rankings
+  ([decision 011](docs/decisions/011-qdrant-vector-store.md)).
 - **Evaluation:** recall, hit, MRR and nDCG at 1/5/10, overall and per question
   category, with seeded bootstrap 95% intervals. Systems are compared with a paired
   bootstrap and only called better when the whole interval of the difference is
@@ -101,17 +106,60 @@ ingest `configs/default.yaml` first.
 The first dense run embeds all passages (about 75 s on a 4-core CPU); later runs reuse
 the cached embeddings. Without `make install-dense`, BM25 works on its own.
 
+Dense search runs in numpy unless a config sets `retrieval.vector_store.backend: qdrant`.
+Qdrant is an optional extra; search in it is always exact, so rankings do not change:
+
+```bash
+make install-qdrant    # the dense extra plus qdrant-client
+uv run arag evaluate -c configs/vector_store_qdrant.yaml --name qdrant  # same numbers as default
+```
+
 Every evaluation writes `results/<run_id>/` and never overwrites an earlier run:
 
 | File | Content |
 |---|---|
 | `run.json` | git commit, uncommitted-changes flag, library versions, seed |
 | `config.yaml` | the exact config used |
-| `metrics.json` | overall and per-category metrics with intervals, comparisons, latency |
+| `metrics.json` | overall and per-category metrics with intervals, comparisons, the cross-lingual gap on twin pairs ([decision 014](docs/decisions/014-cross-lingual-twins.md)), latency |
 | `per_query.csv` | every question × system, with hits, ranks and extraction flags |
 | `summary.md` | readable tables |
 | `failures.md` | every miss in the top 10, with expected vs retrieved passages and cause hints |
 | `failures.jsonl` | the same failures as one JSON record each, for the Reports page and other tools |
+| `answers.jsonl` | with a `generation` section: every answer, its claims, citations and problems |
+| `answer_scores.csv` | every answer × metric: abstention, citation precision and recall, faithfulness, correctness |
+| `judgments.jsonl` | with `generation.judge`: every LLM-judge decision, its reason and its id |
+
+## Answers with citations
+
+`configs/generation.yaml` adds a `generation` section: Claude (Anthropic API,
+[decision 015](docs/decisions/015-llm-for-answer-generation.md)) writes a short answer
+from the top five passages, as claims that each cite passage ids, or abstains when the
+passages do not contain the answer ([decision 016](docs/decisions/016-answer-prompt-and-citations.md)).
+
+```bash
+make install-llm                       # adds the anthropic SDK
+export ANTHROPIC_API_KEY=...           # read from the environment, never stored
+uv run arag ask -c configs/generation.yaml "ما مدة فترة التجربة؟"
+uv run arag evaluate -c configs/generation.yaml --name answers   # + answers.jsonl
+```
+
+Every reply is cached on disk by model and prompt hash, so repeating a run costs
+nothing and gives the same answers. The prompt is a versioned file in `prompts/`.
+
+The run then reports answer quality next to retrieval, overall and per category with
+bootstrap intervals: abstention accuracy (abstains on `no_answer`, answers the rest),
+citation precision and recall against the labelled passages, and, with an LLM judge,
+faithfulness (each claim supported by the passages it cites) and correctness against
+an optional reference answer written by a person.
+
+Judged metrics are only trusted as far as the judge agrees with people. Every judged
+run reports percent agreement and Cohen's kappa (per metric and language, with
+intervals) against human labels of a sample of its decisions:
+
+```bash
+uv run arag judge-sample -c configs/generation.yaml --run RUN_ID     # blind sheet to label
+uv run arag judge-agreement -c configs/generation.yaml --run RUN_ID  # after labelling
+```
 
 ## Local interface
 
@@ -122,7 +170,8 @@ make app           # opens http://127.0.0.1:7860
 
 The **Search** page is for end users: one question box, and results showing only
 the document, the page and the text. It searches with the method set in the
-config's `app` section (hybrid by default).
+config's `app` section (hybrid by default). Started with a config that has a
+`generation` section, it also shows a cited answer above the passages.
 
 The **Admin** tab holds the benchmark tools: compare BM25, dense and hybrid side
 by side (with scores, languages and extraction warnings), write questions and tick
@@ -206,12 +255,13 @@ the file. See [data/qrels/README.md](data/qrels/README.md).
 ## Project structure
 
 ```
-configs/            experiment configs (default, normalization ablation)
+configs/            experiment configs (default, normalization ablation, generation)
+prompts/           versioned prompts for answer generation
 data/documents.csv  the ten source documents
 data/raw/           downloaded PDFs (not committed) and SOURCES.md
 data/qrels/         hand-written questions
 data/collections/   uploaded document collections (not committed)
-src/arag/           ingest/, normalize/, retrievers/, eval/, app/, api/, cli.py
+src/arag/           ingest/, normalize/, retrievers/, eval/, generate/, app/, api/, cli.py
 web/                Next.js web platform over the API (playground, lab, datasets, reports)
 docker/, compose.yaml  Docker images and the full stack
 tests/              unit tests, fixture PDFs, end-to-end test
@@ -237,15 +287,17 @@ experiment, including failed ones, in [docs/experiments.md](docs/experiments.md)
 - One annotator; no inter-annotator agreement yet.
 - Ten public documents; real internal documents (emails, tickets, spreadsheets) are
   not covered.
-- No Arabic stemming: BM25 misses الإجازة vs إجازة (the article prefix). This is kept as
-  a measured weakness, not hidden.
+- No Arabic stemming: BM25 misses الإجازة vs إجازة (the article prefix). An article
+  prefix rule exists but is off by default until it is measured on the questions.
 - Document licenses are not verified yet ([SOURCES.md](data/raw/SOURCES.md)); the PDFs
   are downloaded from their publishers, not redistributed.
 
 ## Roadmap
 
-- [ ] Hand-written question set (about 150 questions, nine categories)
-- [ ] First results: BM25 vs dense vs hybrid, normalization ablation
-- [ ] Cross-encoder reranker
-- [ ] Failure analysis by cause
-- [ ] Results website (Next.js on Vercel) and a live search demo (Hugging Face Spaces)
+The benchmark is growing into a research platform for Arabic RAG: an Experiment Lab,
+dataset management, a retrieval playground, answer generation with citations, and
+research reports. See [docs/roadmap.md](docs/roadmap.md) and the
+[GitHub issues](https://github.com/MohamedLamineTbal/arabic-rag-benchmark/issues).
+
+Next: the hand-written question set (#3), first results (#4) and a cross-encoder
+reranker (#6).

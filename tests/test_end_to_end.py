@@ -15,10 +15,13 @@ from typer.testing import CliRunner
 
 from arag.cli import app
 from arag.config import Config, load_config
+from arag.eval.judge import read_judgments
 from arag.eval.runner import QuestionsError, evaluate
+from arag.generate.run import read_answers
 from arag.ingest.pipeline import ingest_all
 from arag.passages import Passage
-from tests.conftest import default_config_dict, write_config
+from tests.conftest import PROJECT_ROOT, default_config_dict, write_config
+from tests.generate.helpers import FakeGenerator
 from tests.ingest.test_pipeline import install_fixture_documents
 from tests.retrievers.helpers import FakeEncoder, FakeScorer
 
@@ -230,4 +233,243 @@ def test_invalid_failure_causes_stop_the_run(tmp_path: Path) -> None:
         '{"qid": "t5", "system": "bm25", "cause": "semantics"}\n', encoding="utf-8"
     )
     with pytest.raises(QuestionsError, match="no_answer"):
+        evaluate(cfg, config_path, "bad")
+
+
+def _generation_config(tmp_path: Path, judge: bool = False) -> Path:
+    data = yaml.safe_load(
+        _small_chunk_config(tmp_path, [{"name": "bm25", "retriever": "bm25"}]).read_text(
+            encoding="utf-8"
+        )
+    )
+    data["generation"] = yaml.safe_load(
+        (PROJECT_ROOT / "configs" / "generation.yaml").read_text(encoding="utf-8")
+    )["generation"]
+    data["generation"]["systems"] = ["bm25"]
+    data["generation"]["prompt_file"] = str(PROJECT_ROOT / "prompts" / "answer_v1.yaml")
+    if judge:
+        prompt = str(PROJECT_ROOT / "prompts" / "judge_v1.yaml")
+        data["generation"]["judge"]["prompt_file"] = prompt
+    else:
+        data["generation"].pop("judge")
+    return write_config(tmp_path, data)
+
+
+def test_run_with_generation_writes_cited_answers(tmp_path: Path) -> None:
+    config_path = _generation_config(tmp_path)
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    passages, _ = ingest_all(cfg)
+    _write_questions(cfg, passages)
+    fake = FakeGenerator()
+
+    run_dir = evaluate(cfg, config_path, "gen", generator=fake)
+
+    answers = read_answers(run_dir / "answers.jsonl")
+    assert [a.qid for a in answers] == ["t1", "t2", "t3", "t4", "t5"]
+    assert len(fake.requests) == 5  # no_answer questions are asked too
+    by_qid = {a.qid: a for a in answers}
+    assert by_qid["t5"].abstained
+    assert by_qid["t4"].answered
+    assert all(len(a.context) <= 5 for a in answers)  # generation.k
+    metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+    gen = metrics["generation"]
+    assert gen["model"] == "claude-opus-5-5"
+    assert gen["served_by"] == ["fake-llm-served"]
+    assert gen["prompt_version"] == ["answer-v1"]
+    assert gen["counts"]["bm25"]["questions"] == 5
+    assert "## Answers" in (run_dir / "summary.md").read_text(encoding="utf-8")
+
+    # A second run reuses every cached reply.
+    again = evaluate(cfg, config_path, "gen2", generator=fake)
+    assert len(fake.requests) == 5
+    assert all(a.cached for a in read_answers(again / "answers.jsonl"))
+
+
+def test_cli_ask_answers_with_sources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config_path = _generation_config(tmp_path)
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    ingest_all(cfg)
+    fake = FakeGenerator()
+    monkeypatch.setattr("arag.cli.make_generator", lambda settings: fake)
+    runner = CliRunner()
+
+    result = runner.invoke(app, ["ask", "--config", str(config_path), "annual leave days"])
+    assert result.exit_code == 0, result.output
+    assert "fact [" in result.output
+    assert "Sources:" in result.output
+    assert "fake-llm-served · prompt answer-v1 · system bm25" in result.output
+
+    result = runner.invoke(app, ["ask", "--config", str(config_path), "سعر سهم الشركة"])
+    assert "لا تتضمن الوثائق إجابة" in result.output
+
+    result = runner.invoke(app, ["ask", "--config", str(config_path), "x", "--system", "nope"])
+    assert result.exit_code == 1
+    assert "unknown system" in result.output
+
+
+def test_cli_ask_needs_a_generation_section(tmp_path: Path) -> None:
+    config_path = _small_chunk_config(tmp_path, [{"name": "bm25", "retriever": "bm25"}])
+    result = CliRunner().invoke(app, ["ask", "--config", str(config_path), "q"])
+    assert result.exit_code == 1
+    assert "no `generation` section" in result.output
+
+
+def test_run_with_judge_reports_answer_quality(tmp_path: Path) -> None:
+    config_path = _generation_config(tmp_path, judge=True)
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    passages, _ = ingest_all(cfg)
+    _write_questions(cfg, passages)
+    rows = [json.loads(line) for line in cfg.paths.qrels_path.read_text("utf-8").splitlines()]
+    rows[3]["answer"] = "البيانات الشخصية محمية"  # test data: a reference answer for t4
+    cfg.paths.qrels_path.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
+    )
+    judge = FakeGenerator(lambda r: {"reason": "fake", "verdict": True}, name="judge")
+
+    run_dir = evaluate(cfg, config_path, "judged", generator=FakeGenerator(), judge=judge)
+
+    assert {"answers.jsonl", "answer_scores.csv", "judgments.jsonl"} <= {
+        p.name for p in run_dir.iterdir()
+    }
+    metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+    quality = metrics["generation"]["quality"]
+    assert quality["metrics"] == [
+        "abstention_accuracy", "citation_precision", "citation_recall", "faithfulness",
+        "correctness",
+    ]  # fmt: skip
+    overall = quality["systems"]["bm25"]["overall"]
+    assert overall["abstention_accuracy"]["n"] == 5
+    assert overall["correctness"]["n"] == 1  # only t4 has a reference answer
+    no_answer = quality["systems"]["bm25"]["per_category"]["no_answer"]
+    assert no_answer["abstention_accuracy"]["mean"] == 1.0  # t5 abstained
+    decisions = metrics["generation"]["judge"]["decisions"]
+    assert decisions["correctness"]["judge"] + decisions["correctness"]["rule"] == 1
+    summary = (run_dir / "summary.md").read_text(encoding="utf-8")
+    assert "## Answer quality" in summary
+    assert "### bm25 per category" in summary
+    judged = read_judgments(run_dir / "judgments.jsonl")
+    assert {j.metric for j in judged} == {"faithfulness", "correctness"}
+    agreement = metrics["generation"]["judge"]["agreement"]
+    assert agreement["labels"] == 0  # reported even before anyone has labelled
+    assert "### Judge agreement with human labels" in summary
+
+
+def test_judge_labelling_round_trip(tmp_path: Path) -> None:
+    """Sample decisions, label them as a person would, and measure agreement."""
+    config_path = _generation_config(tmp_path, judge=True)
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    passages, _ = ingest_all(cfg)
+    _write_questions(cfg, passages)
+    judge = FakeGenerator(lambda r: {"reason": "fake", "verdict": True}, name="judge")
+    run_dir = evaluate(cfg, config_path, "judged", generator=FakeGenerator(), judge=judge)
+    runner = CliRunner()
+    c = ["--config", str(config_path), "--run", run_dir.name]
+
+    result = runner.invoke(app, ["judge-sample", *c])
+    assert result.exit_code == 0, result.output
+    sheet = cfg.paths.processed_dir / "judge_samples" / f"{run_dir.name}.jsonl"
+    rows = [json.loads(line) for line in sheet.read_text(encoding="utf-8").splitlines()]
+    assert rows and all(r["label"] is None and "verdict" not in r for r in rows)
+    assert runner.invoke(app, ["judge-sample", *c]).exit_code == 1  # never overwritten
+
+    assert cfg.generation is not None and cfg.generation.judge is not None
+    labels_path = cfg.generation.judge.labels_path
+    filled = [{**r, "label": i % 2 == 0} for i, r in enumerate(rows)]  # stands in for a person
+    labels_path.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in filled), encoding="utf-8"
+    )
+    assert (
+        "human labels of judge decisions: valid"
+        in runner.invoke(app, ["validate-questions", "--config", str(config_path)]).output
+    )
+
+    result = runner.invoke(app, ["judge-agreement", *c])
+    assert result.exit_code == 0, result.output
+    assert f"{len(rows)} human labels, 0 of them for decisions not in this run" in result.output
+
+    again = evaluate(cfg, config_path, "judged2", generator=FakeGenerator(), judge=judge)
+    metrics = json.loads((again / "metrics.json").read_text(encoding="utf-8"))
+    faith = metrics["generation"]["judge"]["agreement"]["metrics"]["faithfulness"]
+    assert faith["overall"]["n"] == sum(r["metric"] == "faithfulness" for r in rows)
+
+    labels_path.write_text('{"decision_id": "x", "metric": "faithfulness"}\n', encoding="utf-8")
+    with pytest.raises(QuestionsError, match="is invalid"):
+        evaluate(cfg, config_path, "bad", generator=FakeGenerator(), judge=judge)
+    assert runner.invoke(app, ["judge-agreement", *c]).exit_code == 1
+
+
+def test_judge_commands_need_a_judged_run(tmp_path: Path) -> None:
+    runner = CliRunner()
+    plain = _small_chunk_config(tmp_path, [{"name": "bm25", "retriever": "bm25"}])
+    result = runner.invoke(app, ["judge-sample", "--config", str(plain), "--run", "x"])
+    assert result.exit_code == 2
+    judged = _generation_config(tmp_path, judge=True)
+    result = runner.invoke(app, ["judge-agreement", "--config", str(judged), "--run", "nope"])
+    assert result.exit_code == 1
+    assert "no judgments.jsonl" in result.output
+
+
+def test_cross_lingual_gap_on_twin_pairs(tmp_path: Path) -> None:
+    """Twin pairs are compared per direction; the gap is cross-lingual minus twin."""
+    config_path = _small_chunk_config(tmp_path, [{"name": "bm25", "retriever": "bm25"}])
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    passages, _ = ingest_all(cfg)
+    probation_ar = _passage_with(passages, "فترة التجربة")
+    probation_en = _passage_with(passages, "probation period")
+    data_ar = _passage_with(passages, "البيانات الشخصية للعملاء")
+    ramadan_ar = _passage_with(passages, "شهر رمضان")
+    rows = [
+        {"qid": "s1", "question": "مدة فترة التجربة", "category": "simple_ar",
+         "relevant": [probation_ar]},
+        {"qid": "x1", "question": "مدة فترة التجربة", "category": "ar_to_en",
+         "relevant": [probation_en], "pair": "s1"},
+        {"qid": "s2", "question": "البيانات الشخصية للعملاء", "category": "simple_ar",
+         "relevant": [data_ar], "pair": "x2"},
+        {"qid": "x2", "question": "customer personal data", "category": "en_to_ar",
+         "relevant": [data_ar], "pair": "s2"},
+        {"qid": "x3", "question": "working hours in Ramadan", "category": "en_to_ar",
+         "relevant": [ramadan_ar]},
+    ]  # fmt: skip
+    cfg.paths.qrels_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg.paths.qrels_path.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
+    )
+
+    run_dir = evaluate(cfg, config_path, "gap")
+
+    metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+    gap = metrics["cross_lingual_gap"]
+    assert gap["pairs"] == {"ar_to_en": 1, "en_to_ar": 1}
+    assert gap["unpaired"] == {"ar_to_en": 0, "en_to_ar": 1}
+    with (run_dir / "per_query.csv").open(encoding="utf-8") as f:
+        hit = {r["qid"]: float(r["hit@10"]) for r in csv.DictReader(f)}
+    bm25 = gap["systems"]["bm25"]
+    for direction, cross, twin in [("ar_to_en", "x1", "s1"), ("en_to_ar", "x2", "s2")]:
+        result = bm25[direction]["metrics"]["hit@10"]
+        assert bm25[direction]["n_pairs"] == 1
+        assert result["same_language"]["mean"] == hit[twin]
+        assert result["cross_lingual"]["mean"] == hit[cross]
+        assert result["gap"]["mean"] == hit[cross] - hit[twin]
+    # BM25 shares no words across languages: both twins found, both cross-lingual missed.
+    assert hit == {"s1": 1.0, "x1": 0.0, "s2": 1.0, "x2": 0.0, "x3": 0.0}
+    summary = (run_dir / "summary.md").read_text(encoding="utf-8")
+    assert "Pairs: ar→en 1 (0 unpaired, not compared), en→ar 1 (1 unpaired" in summary
+    assert "| bm25 | en→ar | 1 | 1.000 [1.000, 1.000] | 0.000 [0.000, 0.000] " in summary
+
+
+def test_a_pair_naming_no_question_stops_the_run(tmp_path: Path) -> None:
+    config_path = _small_chunk_config(tmp_path, [{"name": "bm25", "retriever": "bm25"}])
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    passages, _ = ingest_all(cfg)
+    row = {"qid": "x1", "question": "annual leave", "category": "en_to_ar",
+           "relevant": [_passage_with(passages, "إجازة سنوية")], "pair": "s9"}  # fmt: skip
+    cfg.paths.qrels_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg.paths.qrels_path.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+    with pytest.raises(QuestionsError, match="pair 's9' is not a question in the file"):
         evaluate(cfg, config_path, "bad")

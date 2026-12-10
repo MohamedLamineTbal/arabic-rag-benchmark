@@ -5,8 +5,11 @@ Arabic, English and mixed Arabic–English enterprise documents, and explains wh
 and why they fail.
 
 The deliverable is **trustworthy, reproducible numbers plus a clear failure
-analysis**, not a product. Correctness of the evaluation matters more than speed
-or features.
+analysis**. Correctness of the evaluation matters more than speed or features.
+
+It is growing into a research platform (Experiment Lab, Datasets, Retrieval
+Playground, Reports) with a RAG engine that generates cited answers: see
+`docs/roadmap.md` and decision 007. Work follows the GitHub issues and milestones.
 
 ## Authorship (strict)
 
@@ -31,11 +34,16 @@ or features.
 - Python 3.12, managed with **uv** (`uv add`, `uv run`). Never use pip directly.
 - PDF extraction: PyMuPDF (pdfplumber or OCR only if needed later)
 - Retrieval: rank_bm25; sentence-transformers in the optional `dense` extra
-  (`make install-dense`); exact cosine search in numpy (see docs/decisions/003)
+  (`make install-dense`); exact cosine search in numpy (see docs/decisions/003), or
+  exact search in Qdrant from the optional `qdrant` extra (docs/decisions/011)
 - Data validation: pydantic v2. CLI: typer. Config: YAML loaded into pydantic models.
 - HTTP API: FastAPI in the optional `api` extra (`src/arag/api/`, decision 010).
 - Tests: pytest. Lint and format: ruff. Types: mypy (strict, on `src/`).
 - `make check` = ruff + mypy + fast tests; CI and pre-commit run the same commands.
+- Local interface: Gradio in the optional `app` extra (`make install-app`, `make app`).
+- Planned (see docs/roadmap.md): cross-encoder reranker, an LLM for generation,
+  FastAPI backend, Next.js frontend in `web/`, Qdrant, Docker. Add each only in the
+  issue that introduces it.
 
 ## Commands
 
@@ -43,12 +51,14 @@ or features.
 make install            # core dependencies
 make install-dense      # + torch and sentence-transformers (several GB)
 make install-api        # + FastAPI and uvicorn; `make serve` starts the API
+make install-qdrant     # dense extra + qdrant-client (optional vector store backend)
 uv run arag download -c configs/default.yaml
 uv run arag ingest -c configs/default.yaml
 uv run arag search -c configs/default.yaml --system bm25 "question"
 uv run arag show -c configs/default.yaml PASSAGE_ID
 uv run arag validate-questions -c configs/default.yaml
 uv run arag evaluate -c configs/default.yaml --name default
+uv run arag ask -c configs/generation.yaml "question"   # needs make install-llm + key
 make check
 make web-check          # web app: ESLint, tsc, Vitest (npm, in web/)
 docker compose up --build   # API + web + Qdrant (make up); decision 018
@@ -65,10 +75,12 @@ src/arag/
   ingest/          # download, PDF -> pages -> quality flags -> clean -> passages
   normalize/       # Arabic normalization rules and the tokenizer
   retrievers/      # bm25, dense, hybrid (one shared interface)
+  generate/        # LLM interface with disk cache, cited answers and abstention
   eval/            # questions validator, metrics, bootstrap, runner, summary
   cli.py           # single entry point: `uv run arag ...`
 web/               # Next.js + TypeScript app over the HTTP API (npm, not uv)
 configs/           # one YAML file per experiment
+prompts/           # versioned LLM prompts; change wording only in a new version
 results/<run_id>/  # run.json, config.yaml, metrics.json, per_query.csv, summary.md
 docs/              # ingestion_report.md, dataset_card.md, experiments.md, decisions/
 tests/             # mirrors src/; fixture PDFs in tests/fixtures/pdfs/
@@ -134,7 +146,8 @@ tests/             # mirrors src/; fixture PDFs in tests/fixtures/pdfs/
 ## Automation layers
 
 - **Claude Code hooks** (`.claude/settings.json`): agent guardrails only.
-  `guard.py` blocks writes to `data/raw/`, `questions.jsonl`, `results/` and secrets,
+  `guard.py` blocks writes to `data/raw/`, `questions.jsonl`, `failure_causes.jsonl`,
+  `judge_labels.jsonl`, `results/` and secrets,
   pushes to `main`, force-pushes, `--no-verify` and AI attribution in commits;
   `format.py` runs ruff on each edited Python file; `stop_check.py` runs
   `make check` before handing work back when code changed.

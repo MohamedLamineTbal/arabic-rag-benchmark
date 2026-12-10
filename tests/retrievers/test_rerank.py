@@ -15,7 +15,14 @@ from tests.conftest import default_config_dict, write_config
 from tests.retrievers.helpers import FakeEncoder, FakeScorer, corpus
 
 ON = NormalizationConfig(
-    alef=True, ta_marbuta=True, alef_maqsura=True, diacritics=True, tatweel=True, digits=True
+    alef=True,
+    ta_marbuta=True,
+    alef_maqsura=True,
+    diacritics=True,
+    tatweel=True,
+    digits=True,
+    lam_alef=False,
+    prefixes=False,
 )
 PARAMS = RerankConfig(
     model="fake",
