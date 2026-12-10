@@ -401,3 +401,65 @@ def test_judge_commands_need_a_judged_run(tmp_path: Path) -> None:
     result = runner.invoke(app, ["judge-agreement", "--config", str(judged), "--run", "nope"])
     assert result.exit_code == 1
     assert "no judgments.jsonl" in result.output
+
+
+def test_cross_lingual_gap_on_twin_pairs(tmp_path: Path) -> None:
+    """Twin pairs are compared per direction; the gap is cross-lingual minus twin."""
+    config_path = _small_chunk_config(tmp_path, [{"name": "bm25", "retriever": "bm25"}])
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    passages, _ = ingest_all(cfg)
+    probation_ar = _passage_with(passages, "فترة التجربة")
+    probation_en = _passage_with(passages, "probation period")
+    data_ar = _passage_with(passages, "البيانات الشخصية للعملاء")
+    ramadan_ar = _passage_with(passages, "شهر رمضان")
+    rows = [
+        {"qid": "s1", "question": "مدة فترة التجربة", "category": "simple_ar",
+         "relevant": [probation_ar]},
+        {"qid": "x1", "question": "مدة فترة التجربة", "category": "ar_to_en",
+         "relevant": [probation_en], "pair": "s1"},
+        {"qid": "s2", "question": "البيانات الشخصية للعملاء", "category": "simple_ar",
+         "relevant": [data_ar], "pair": "x2"},
+        {"qid": "x2", "question": "customer personal data", "category": "en_to_ar",
+         "relevant": [data_ar], "pair": "s2"},
+        {"qid": "x3", "question": "working hours in Ramadan", "category": "en_to_ar",
+         "relevant": [ramadan_ar]},
+    ]  # fmt: skip
+    cfg.paths.qrels_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg.paths.qrels_path.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
+    )
+
+    run_dir = evaluate(cfg, config_path, "gap")
+
+    metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+    gap = metrics["cross_lingual_gap"]
+    assert gap["pairs"] == {"ar_to_en": 1, "en_to_ar": 1}
+    assert gap["unpaired"] == {"ar_to_en": 0, "en_to_ar": 1}
+    with (run_dir / "per_query.csv").open(encoding="utf-8") as f:
+        hit = {r["qid"]: float(r["hit@10"]) for r in csv.DictReader(f)}
+    bm25 = gap["systems"]["bm25"]
+    for direction, cross, twin in [("ar_to_en", "x1", "s1"), ("en_to_ar", "x2", "s2")]:
+        result = bm25[direction]["metrics"]["hit@10"]
+        assert bm25[direction]["n_pairs"] == 1
+        assert result["same_language"]["mean"] == hit[twin]
+        assert result["cross_lingual"]["mean"] == hit[cross]
+        assert result["gap"]["mean"] == hit[cross] - hit[twin]
+    # BM25 shares no words across languages: both twins found, both cross-lingual missed.
+    assert hit == {"s1": 1.0, "x1": 0.0, "s2": 1.0, "x2": 0.0, "x3": 0.0}
+    summary = (run_dir / "summary.md").read_text(encoding="utf-8")
+    assert "Pairs: ar→en 1 (0 unpaired, not compared), en→ar 1 (1 unpaired" in summary
+    assert "| bm25 | en→ar | 1 | 1.000 [1.000, 1.000] | 0.000 [0.000, 0.000] " in summary
+
+
+def test_a_pair_naming_no_question_stops_the_run(tmp_path: Path) -> None:
+    config_path = _small_chunk_config(tmp_path, [{"name": "bm25", "retriever": "bm25"}])
+    cfg = load_config(config_path)
+    install_fixture_documents(cfg)
+    passages, _ = ingest_all(cfg)
+    row = {"qid": "x1", "question": "annual leave", "category": "en_to_ar",
+           "relevant": [_passage_with(passages, "إجازة سنوية")], "pair": "s9"}  # fmt: skip
+    cfg.paths.qrels_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg.paths.qrels_path.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+    with pytest.raises(QuestionsError, match="pair 's9' is not a question in the file"):
+        evaluate(cfg, config_path, "bad")

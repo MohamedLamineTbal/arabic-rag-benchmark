@@ -20,6 +20,7 @@ from arag.eval.answer_eval import (
     write_answer_scores,
 )
 from arag.eval.bootstrap import Interval, bootstrap_mean, excludes_zero, paired_bootstrap_diff
+from arag.eval.crosslingual import cross_lingual_gaps
 from arag.eval.failures import (
     Failure,
     FailureCause,
@@ -34,7 +35,14 @@ from arag.eval.failures import (
 from arag.eval.judge import Judge, Judgment, write_judgments
 from arag.eval.labels import map_relevance
 from arag.eval.metrics import Relevant, as_groups, first_relevant_rank, query_metrics
-from arag.eval.qrels import CATEGORIES, Question, check_questions, load_questions
+from arag.eval.qrels import (
+    CATEGORIES,
+    CROSS_LINGUAL,
+    Question,
+    check_questions,
+    load_questions,
+    twin_pairs,
+)
 from arag.eval.report import render_summary
 from arag.generate.answer import Answer
 from arag.generate.llm import Generator, make_generator
@@ -216,7 +224,7 @@ def _interval_dict(interval: Interval) -> dict[str, float | int]:
 
 
 def summarize(results: dict[str, list[QueryResult]], cfg: Config) -> dict[str, object]:
-    """Aggregate per-query results into intervals per system, category and comparison.
+    """Aggregate per-query results into intervals per system, category, comparison and pair.
 
     Every interval uses a generator freshly seeded from the config, so a number
     does not change when systems are added or reordered.
@@ -277,6 +285,27 @@ def summarize(results: dict[str, list[QueryResult]], cfg: Config) -> dict[str, o
         comparisons[name] = by_metric
 
     questions = next(iter(results.values()))
+    pairs = twin_pairs([r.question for r in questions])
+    paired = {qid for direction in pairs.values() for pair in direction for qid in pair}
+    cross_lingual_gap = {
+        "pairs": {d: len(p) for d, p in pairs.items()},
+        "unpaired": {
+            d: sum(
+                1 for r in questions if r.question.category == d and r.question.qid not in paired
+            )
+            for d in CROSS_LINGUAL
+        },
+        "systems": {
+            name: cross_lingual_gaps(
+                {r.question.qid: r.metrics for r in rows if r.metrics},
+                pairs,
+                ev.bootstrap_samples,
+                ev.confidence,
+                cfg.seed,
+            )
+            for name, rows in results.items()
+        },
+    }
     return {
         "n_questions": len(questions),
         "n_answerable": sum(1 for r in questions if r.question.relevant),
@@ -289,6 +318,7 @@ def summarize(results: dict[str, list[QueryResult]], cfg: Config) -> dict[str, o
         "bootstrap_samples": ev.bootstrap_samples,
         "systems": systems,
         "comparisons_vs_baseline": comparisons,
+        "cross_lingual_gap": cross_lingual_gap,
     }
 
 

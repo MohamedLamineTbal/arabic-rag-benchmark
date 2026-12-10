@@ -162,3 +162,39 @@ def test_generation_has_no_temperature(tmp_path: Path) -> None:
     data["generation"]["llm"]["temperature"] = 0.0
     with pytest.raises(ValidationError, match="temperature"):
         load_config(write_config(tmp_path, data))
+
+
+def test_shipped_configs_search_with_exact_numpy() -> None:
+    cfg = Config.model_validate(default_config_dict())
+    assert cfg.retrieval.vector_store.backend == "numpy"
+
+
+def test_qdrant_backend_needs_its_section() -> None:
+    data = default_config_dict()
+    data["retrieval"]["vector_store"] = {"backend": "qdrant"}
+    with pytest.raises(ValidationError, match=r"vector_store\.qdrant is missing"):
+        Config.model_validate(data)
+
+
+def test_qdrant_takes_a_url_or_a_path_not_both() -> None:
+    data = default_config_dict()
+    qdrant = data["retrieval"]["vector_store"]["qdrant"]
+    qdrant.update({"url": "http://localhost:6333", "path": "data/processed/qdrant"})
+    with pytest.raises(ValidationError, match="not both"):
+        Config.model_validate(data)
+
+
+def test_relative_qdrant_path_resolves_against_project_root(tmp_path: Path) -> None:
+    data = default_config_dict()
+    data["retrieval"]["vector_store"]["qdrant"]["path"] = "data/processed/qdrant"
+    qdrant = load_config(write_config(tmp_path, data)).retrieval.vector_store.qdrant
+    assert qdrant is not None
+    assert qdrant.path == tmp_path / "data" / "processed" / "qdrant"
+
+
+def test_absolute_qdrant_path_is_kept(tmp_path: Path) -> None:
+    data = default_config_dict()
+    data["retrieval"]["vector_store"]["qdrant"]["path"] = str(tmp_path / "store")
+    qdrant = load_config(write_config(tmp_path, data)).retrieval.vector_store.qdrant
+    assert qdrant is not None
+    assert qdrant.path == tmp_path / "store"
