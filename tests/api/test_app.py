@@ -57,10 +57,10 @@ def test_write_routes(client: TestClient) -> None:
     assert writes - question_writes == {
         "/search",
         "/evaluations",
-        "/configs",  # writes configs only
         "/collections",
         "/collections/{collection_id}/documents",
         "/collections/{collection_id}/ingest",
+        "/configs",  # writes configs only (decision 019)
     }
 
 

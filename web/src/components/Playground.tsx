@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, type ConfigInfo, type SearchResponse } from "@/lib/api";
+import { api, type ConfigInfo, type Question, type SearchResponse } from "@/lib/api";
 import { parseIds } from "@/lib/ranks";
 import { ErrorBox } from "./ErrorBox";
 import { ResultColumn } from "./ResultColumn";
@@ -23,6 +23,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
   const [result, setResult] = useState<SearchResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [labelled, setLabelled] = useState<Question[]>([]);
 
   useEffect(() => {
     api
@@ -39,6 +40,22 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
       })
       .catch(setError);
   }, [initialConfig]);
+
+  useEffect(() => {
+    if (!configName) return;
+    // Labelled questions are optional: a config without questions just has none to pick.
+    api
+      .configQuestions(configName)
+      .then((q) => setLabelled(q.questions))
+      .catch(() => setLabelled([]));
+  }, [configName]);
+
+  function pickLabelled(qid: string) {
+    const q = labelled.find((x) => x.qid === qid);
+    if (!q) return;
+    setQuery(q.question);
+    setRelevantText(q.relevant.join(" "));
+  }
 
   const config = configs.find((c) => c.name === configName);
   const relevant = useMemo(() => parseIds(relevantText), [relevantText]);
@@ -136,6 +153,19 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
         )}
         {config && !config.ingested && (
           <p className="notice">This config is not ingested yet: run `uv run arag ingest -c configs/{config.name}.yaml`.</p>
+        )}
+        {labelled.length > 0 && (
+          <label>
+            Labelled question (fills the question and its labelled passages)
+            <select aria-label="Labelled question" defaultValue="" onChange={(e) => pickLabelled(e.target.value)}>
+              <option value="">choose…</option>
+              {labelled.map((q) => (
+                <option key={q.qid} value={q.qid}>
+                  {q.qid} [{q.category}] {q.question}
+                </option>
+              ))}
+            </select>
+          </label>
         )}
         <label>
           Labelled passage ids (optional): marks whether the right evidence was retrieved

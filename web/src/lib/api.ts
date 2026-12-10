@@ -194,6 +194,125 @@ export interface SavedConfig {
   info: ConfigInfo;
 }
 
+export const CATEGORIES = [
+  "simple_ar",
+  "ar_to_en",
+  "en_to_ar",
+  "mixed_lang",
+  "spelling_variant",
+  "paraphrase",
+  "numbers_dates",
+  "multi_passage",
+  "no_answer",
+] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+export interface Collection {
+  collection_id: string;
+  title: string;
+  description: string;
+  created_at: string;
+}
+
+export interface DocumentInfo {
+  doc_id: string;
+  file: string;
+  type: string;
+  lang: Lang;
+  pair_id: string | null;
+  publisher: string;
+  title: string;
+  url: string;
+  sha256: string;
+  notes: string;
+  license: string;
+  date: string;
+}
+
+export interface CollectionDetail {
+  collection: Collection;
+  documents: DocumentInfo[];
+  chunking: string;
+  ingested: boolean;
+  report_md: string | null;
+}
+
+/** The upload form's fields; source, license and date are required. */
+export interface DocumentUpload {
+  doc_id: string;
+  title: string;
+  lang: Lang;
+  type: string;
+  publisher: string;
+  source: string;
+  license: string;
+  date: string;
+  pair_id?: string;
+  notes?: string;
+}
+
+export interface IngestResult {
+  collection_id: string;
+  config: string;
+  chunking: string;
+  passages: number;
+  documents: {
+    doc_id: string;
+    pages: number;
+    passages: number;
+    words: number;
+    flag_counts: Record<string, number>;
+    langs: Record<string, number>;
+  }[];
+  report_md: string;
+}
+
+export interface Page {
+  number: number;
+  text: string;
+  flags: string[];
+  stats: Record<string, number>;
+}
+
+export interface Pages {
+  collection_id: string;
+  doc_id: string;
+  pages: Page[];
+}
+
+/** A stored passage (no title: that comes from the document). */
+export type StoredPassage = Omit<Passage, "title">;
+
+export interface Passages {
+  collection_id: string;
+  chunking: string;
+  total: number;
+  passages: StoredPassage[];
+}
+
+export interface Question {
+  qid: string;
+  question: string;
+  category: Category;
+  relevant: string[];
+  notes: string;
+}
+
+export interface Questions {
+  questions: Question[];
+  problems: string[];
+  category_counts: Record<string, number>;
+  next_qid: string;
+}
+
+export interface QuestionCreate {
+  qid?: string | null;
+  question: string;
+  category: Category;
+  relevant: string[];
+  notes?: string;
+}
+
 export type JobStatus = "running" | "succeeded" | "failed";
 export type JobStage = "ingesting" | "evaluating" | "finished";
 
@@ -292,4 +411,32 @@ export const api = {
     request<EvaluationJob>("/evaluations", { method: "POST", body: JSON.stringify(body) }, f),
   evaluations: (f?: Fetch) => request<EvaluationJob[]>("/evaluations", {}, f),
   evaluation: (id: string, f?: Fetch) => request<EvaluationJob>(`/evaluations/${enc(id)}`, {}, f),
+  collections: (f?: Fetch) => request<Collection[]>("/collections", {}, f),
+  createCollection: (body: { collection_id: string; title: string; description?: string }, f?: Fetch) =>
+    request<Collection>("/collections", { method: "POST", body: JSON.stringify(body) }, f),
+  collection: (id: string, config?: string, f?: Fetch) =>
+    request<CollectionDetail>(`/collections/${enc(id)}${query({ config })}`, {}, f),
+  upload: (id: string, meta: DocumentUpload, file: Blob, f?: Fetch) => {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(meta)) if (value !== undefined && value !== "") form.append(key, value);
+    form.append("file", file);
+    return request<DocumentInfo>(`/collections/${enc(id)}/documents`, { method: "POST", body: form }, f);
+  },
+  ingest: (id: string, config?: string, f?: Fetch) =>
+    request<IngestResult>(`/collections/${enc(id)}/ingest`, { method: "POST", body: JSON.stringify({ config }) }, f),
+  pages: (id: string, docId: string, config?: string, f?: Fetch) =>
+    request<Pages>(`/collections/${enc(id)}/documents/${enc(docId)}/pages${query({ config })}`, {}, f),
+  passages: (id: string, opts: { config?: string; doc_id?: string } = {}, f?: Fetch) =>
+    request<Passages>(`/collections/${enc(id)}/passages${query(opts)}`, {}, f),
+  collectionQuestions: (id: string, config?: string, f?: Fetch) =>
+    request<Questions>(`/collections/${enc(id)}/questions${query({ config })}`, {}, f),
+  saveCollectionQuestion: (id: string, body: QuestionCreate, config?: string, f?: Fetch) =>
+    request<Question>(
+      `/collections/${enc(id)}/questions${query({ config })}`,
+      { method: "POST", body: JSON.stringify(body) },
+      f,
+    ),
+  configQuestions: (name: string, f?: Fetch) => request<Questions>(`/configs/${enc(name)}/questions`, {}, f),
+  saveConfigQuestion: (name: string, body: QuestionCreate, f?: Fetch) =>
+    request<Question>(`/configs/${enc(name)}/questions`, { method: "POST", body: JSON.stringify(body) }, f),
 };

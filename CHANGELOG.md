@@ -12,6 +12,10 @@ All notable changes. Dates are when a step is merged into `main`.
 - Experiment Lab: copy a config, change chunking, methods, embedding models,
   baseline and reranker, save it as a new config file, run it, watch its stage and
   open the results; run list and run pages (#18).
+- Datasets page: create collections, upload PDFs with source, license and date,
+  ingest them, inspect pages with quality flags and chunks, and write questions by
+  ticking the passages that answer them, for a collection or the benchmark (#19).
+  It replaces the Gradio question tab. The playground can pick a labelled question.
 - API: `GET /configs/{name}` and `POST /configs` save a config from a base, never
   overwriting and never changing paths, questions or labels; a new chunking needs a
   label overlap chosen by the person (decision 019). Evaluation jobs ingest missing
