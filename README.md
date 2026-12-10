@@ -242,7 +242,6 @@ data/documents.csv  the ten source documents
 data/raw/           downloaded PDFs (not committed) and SOURCES.md
 data/qrels/         hand-written questions
 data/collections/   uploaded document collections (not committed)
-
 src/arag/           ingest/, normalize/, retrievers/, eval/, generate/, app/, api/, cli.py
 web/                Next.js web platform (playground) over the API
 tests/              unit tests, fixture PDFs, end-to-end test
