@@ -20,6 +20,15 @@ All notable changes. Dates are when a step is merged into `main`.
   `make web-install`, `make web` and `make web-check`; a CI job lints, type-checks,
   tests and builds the app.
 
+## Unreleased: dataset management API
+
+- Document collections in `paths.collections_dir` (`data/collections/`): create,
+  upload PDFs with required source, license and date (stored outside the read-only
+  `data/raw`), ingest with any config's settings, and inspect pages, quality flags and
+  chunks through the API (#16, decision 017).
+- Read questions and save the ones a person writes, for a collection or a config,
+  through the app's validator. `documents.csv` gains optional `license` and `date`.
+
 ## Unreleased: HTTP API
 
 - `arag serve` (`make serve`): a FastAPI service over the engine, with interactive

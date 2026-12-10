@@ -1,6 +1,6 @@
 """Request and response models of the HTTP API (they make its OpenAPI schema).
 
-Requests name configs, runs and jobs by name or id, never by file path.
+Requests name configs, runs, jobs and collections by name or id, never by file path.
 """
 
 from typing import Any, Literal
@@ -8,6 +8,10 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from arag.config import ChunkingConfig, RetrieverName, SystemConfig
+from arag.datasets import Collection, DocumentUpload
+from arag.documents import Document
+from arag.eval.qrels import Category, Question
+from arag.passages import Passage
 
 NAME_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
 
@@ -202,3 +206,86 @@ class EvaluationJob(BaseModel):
     finished_at: str | None = None
     run_id: str | None = None
     error: str | None = None
+
+
+class CollectionCreate(Request):
+    collection_id: str = Field(pattern=r"^[a-z0-9_]{1,64}$")
+    title: str = Field(min_length=1)
+    description: str = ""
+
+
+class CollectionDetail(BaseModel):
+    collection: Collection
+    documents: list[Document]
+    chunking: str = Field(description="The chunking of the config used to describe it.")
+    ingested: bool = Field(description="Passages exist for that chunking.")
+    report_md: str | None = Field(description="The last ingestion report, as written.")
+
+
+class IngestRequest(Request):
+    config: str | None = Field(
+        default=None,
+        pattern=NAME_PATTERN,
+        description="Config whose extraction, cleaning and chunking settings are used.",
+    )
+
+
+class IngestedDocument(BaseModel):
+    doc_id: str
+    pages: int
+    passages: int
+    words: int
+    flag_counts: dict[str, int] = Field(description="Pages per extraction flag.")
+    langs: dict[str, int] = Field(description="Passages per language.")
+
+
+class IngestResult(BaseModel):
+    collection_id: str
+    config: str
+    chunking: str
+    passages: int
+    documents: list[IngestedDocument]
+    report_md: str
+
+
+class Page(BaseModel):
+    number: int
+    text: str = Field(description="Text as extracted, before header and footer removal.")
+    flags: list[str]
+    stats: dict[str, int]
+
+
+class Pages(BaseModel):
+    collection_id: str
+    doc_id: str
+    pages: list[Page]
+
+
+class Passages(BaseModel):
+    collection_id: str
+    chunking: str
+    total: int
+    passages: list[Passage]
+
+
+class Questions(BaseModel):
+    questions: list[Question]
+    problems: list[str] = Field(description="Problems the validator finds in the file.")
+    category_counts: dict[str, int]
+    next_qid: str
+
+
+class QuestionCreate(Request):
+    """A question a person wrote, with the passages they marked as answering it."""
+
+    qid: str | None = Field(default=None, description="Default: the next free q### id.")
+    question: str = Field(min_length=1)
+    category: Category
+    relevant: list[str]
+    notes: str = ""
+
+
+class DocumentUploadForm(DocumentUpload):
+    """The upload form's fields. The form also carries the file, so other fields are ignored."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)

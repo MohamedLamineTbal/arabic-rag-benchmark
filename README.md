@@ -197,9 +197,16 @@ section.
 | `GET /runs/{id}/queries`, `/runs/{id}/failures` | per-query rows, failure report |
 | `POST /evaluations`, `GET /evaluations[/{job_id}]` | run an evaluation in the background, one at a time; missing passages are ingested first |
 | `GET /configs/{name}`, `POST /configs` | what the Experiment Lab can change; save a new config from a base (decision 019) |
+| `GET/POST /collections`, `GET /collections/{id}` | document collections, their documents and last ingestion report |
+| `POST /collections/{id}/documents` | upload a PDF (multipart) with its source, license and date |
+| `POST /collections/{id}/ingest` | ingest a collection with a config's extraction and chunking |
+| `GET /collections/{id}/documents/{doc_id}/pages`, `/collections/{id}/passages` | pages with quality flags; chunks |
+| `GET/POST /collections/{id}/questions`, `/configs/{name}/questions` | read questions; save one a person wrote |
 
-Requests name configs and runs, never file paths, and no route writes questions or
-labels.
+Requests name configs, runs and collections, never file paths. Uploaded PDFs go to
+`data/collections/<id>/raw/`, never to `data/raw` (decision 017). Questions are only
+saved as a person submits them, through the same validator as the app; the API never
+generates questions or labels, and has no route that edits or deletes them.
 
 ## Web platform
 
@@ -231,6 +238,7 @@ prompts/           versioned prompts for answer generation
 data/documents.csv  the ten source documents
 data/raw/           downloaded PDFs (not committed) and SOURCES.md
 data/qrels/         hand-written questions
+data/collections/   uploaded document collections (not committed)
 src/arag/           ingest/, normalize/, retrievers/, eval/, generate/, app/, api/, cli.py
 web/                Next.js web platform (playground) over the API
 tests/              unit tests, fixture PDFs, end-to-end test
