@@ -76,7 +76,7 @@ export function ResultColumn({
                 {h.passage.page_end !== h.passage.page_start ? `–${h.passage.page_end}` : ""}
               </span>
             </div>
-            <PassageText text={h.passage.text} lang={h.passage.lang} />
+            <PassageText text={h.passage.text} display={h.passage.display_text} lang={h.passage.lang} />
           </article>
         );
       })}

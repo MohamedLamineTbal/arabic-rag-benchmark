@@ -43,6 +43,8 @@ export interface Passage {
   page_start: number;
   page_end: number;
   text: string;
+  /** The text to show: `text` with the PDF lam-alef swap repaired when flagged. */
+  display_text?: string;
   flags: string[];
 }
 
@@ -273,6 +275,8 @@ export interface IngestResult {
 export interface Page {
   number: number;
   text: string;
+  /** The text to show: `text` with the PDF lam-alef swap repaired when flagged. */
+  display_text?: string;
   flags: string[];
   stats: Record<string, number>;
 }

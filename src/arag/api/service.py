@@ -46,6 +46,7 @@ from arag.api.schemas import (
     RunSummary,
     SavedConfig,
     SearchResponse,
+    StoredPassageOut,
     SystemInfo,
 )
 from arag.app.logic import (
@@ -66,6 +67,7 @@ from arag.eval.qrels import Question, check_questions, load_questions
 from arag.eval.runner import evaluate
 from arag.generate.llm import Generator
 from arag.ingest.pipeline import ingest_all, passages_path
+from arag.normalize.display import display_text
 from arag.passages import read_passages
 from arag.retrievers.dense import Encoder
 from arag.retrievers.rerank import Scorer
@@ -228,7 +230,11 @@ class _CachedService:
 
 
 def _hit(row: ResultRow, titles: dict[str, str]) -> Hit:
-    passage = PassageOut(**row.passage.model_dump(), title=titles.get(row.passage.doc_id))
+    passage = PassageOut(
+        **row.passage.model_dump(),
+        title=titles.get(row.passage.doc_id),
+        display_text=display_text(row.passage.text, row.passage.flags),
+    )
     return Hit(rank=row.rank, score=row.score, passage=passage)
 
 
@@ -719,7 +725,13 @@ class DatasetService:
             collection_id=collection_id,
             doc_id=doc_id,
             pages=[
-                Page(number=v.number, text=v.text, flags=list(v.flags), stats=v.stats)
+                Page(
+                    number=v.number,
+                    text=v.text,
+                    display_text=display_text(v.text, v.flags),
+                    flags=list(v.flags),
+                    stats=v.stats,
+                )
                 for v in views
             ],
         )
@@ -746,7 +758,10 @@ class DatasetService:
             collection_id=collection_id,
             chunking=cfg.chunking.tag(),
             total=len(found),
-            passages=found[offset:end],
+            passages=[
+                StoredPassageOut(**p.model_dump(), display_text=display_text(p.text, p.flags))
+                for p in found[offset:end]
+            ],
         )
 
     def _question_target(self, collection_id: str, config: str | None) -> tuple[Path, set[str]]:
