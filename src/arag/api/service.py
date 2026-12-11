@@ -202,6 +202,7 @@ def describe_config(name: str, path: Path, served: bool) -> ConfigInfo:
         ingested=passages_path(cfg).is_file(),
         chunking=cfg.chunking.tag(),
         baseline=cfg.evaluation.baseline,
+        generation=cfg.generation is not None,
         systems=[
             SystemInfo(
                 name=s.name,
