@@ -5,6 +5,7 @@ import json
 import logging
 import shutil
 import time
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -20,7 +21,12 @@ from arag.eval.answer_eval import (
     write_answer_scores,
 )
 from arag.eval.bootstrap import Interval, bootstrap_mean, excludes_zero, paired_bootstrap_diff
-from arag.eval.crosslingual import cross_lingual_gaps
+from arag.eval.crosslingual import (
+    cross_lingual_gaps,
+    off_corpus_labels,
+    target_corpus,
+    target_language,
+)
 from arag.eval.failures import (
     Failure,
     FailureCause,
@@ -195,6 +201,7 @@ def run_system(
     relevance: dict[str, Relevant],
     top_k: int,
     ks: list[int],
+    targeted: Mapping[str, Retriever] | None = None,
 ) -> list[QueryResult]:
     """Search every question and score the answerable ones.
 
@@ -205,14 +212,18 @@ def run_system(
         relevance: what counts as relevant, per answerable question id.
         top_k: how many passages to retrieve.
         ks: cut-offs to score.
+        targeted: the same system indexed on one language's passages, by language;
+            cross-lingual questions search the one for their answer's language.
 
     Returns:
         One result per question, in question order.
     """
     results = []
     for q in questions:
+        lang = target_language(q.category)
+        searcher = (targeted or {}).get(lang, retriever) if lang else retriever
         start = time.perf_counter()
-        hits = retriever.search(q.question, top_k)
+        hits = searcher.search(q.question, top_k)
         latency = (time.perf_counter() - start) * 1000.0
         ranked = [h.passage_id for h in hits]
         scores = query_metrics(ranked, relevance[q.qid], ks) if q.relevant else {}
@@ -426,6 +437,19 @@ def evaluate(
     passages = read_passages(passages_file)
     questions, labels = resolve_labels(cfg, passages)
     causes = load_checked_causes(cfg, questions)
+    langs = {p.passage_id: p.lang for p in passages}
+    off_corpus = off_corpus_labels(
+        (
+            (q.qid, q.category, sorted(set().union(*as_groups(labels.relevance.get(q.qid, set())))))
+            for q in questions
+        ),
+        langs,
+    )
+    if off_corpus:
+        raise QuestionsError(
+            "cross-lingual labels outside their search corpus:\n" + "\n".join(off_corpus)
+        )
+    targets = sorted({lang for q in questions if (lang := target_language(q.category))})
 
     # Models are loaded before any timing; a passed encoder (tests) serves every system.
     encoders = encoder if encoder is not None else shared_encoders(cfg.evaluation.systems, cfg)
@@ -436,6 +460,10 @@ def evaluate(
     for system in cfg.evaluation.systems:
         start = time.perf_counter()
         retriever = build_retriever(system, passages, cfg, encoders, scorer)
+        targeted = {
+            lang: build_retriever(system, target_corpus(passages, lang), cfg, encoders, scorer)
+            for lang in targets
+        }
         index_seconds[system.name] = time.perf_counter() - start
         logger.info("Built %s in %.1fs", system.name, index_seconds[system.name])
         results[system.name] = run_system(
@@ -445,6 +473,7 @@ def evaluate(
             labels.relevance,
             cfg.retrieval.top_k,
             cfg.evaluation.ks,
+            targeted,
         )
     by_id = {p.passage_id: p for p in passages}
     answers: dict[str, list[Answer]] = {}

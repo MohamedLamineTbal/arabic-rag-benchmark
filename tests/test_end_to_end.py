@@ -43,7 +43,6 @@ def _passage_with(passages: list[Passage], phrase: str) -> str:
 
 def _write_questions(cfg: Config, passages: list[Passage]) -> None:
     leave_ar = _passage_with(passages, "إجازة سنوية")
-    leave_en = _passage_with(passages, "annual leave")
     data_ar = _passage_with(passages, "البيانات الشخصية")
     rows = [
         {"qid": "t1", "question": "كم مدة الإجازة السنوية", "category": "simple_ar",
@@ -51,7 +50,7 @@ def _write_questions(cfg: Config, passages: list[Passage]) -> None:
         {"qid": "t2", "question": "اجازة سنوية", "category": "spelling_variant",
          "relevant": [leave_ar]},
         {"qid": "t3", "question": "annual leave days", "category": "en_to_ar",
-         "relevant": [leave_ar, leave_en]},
+         "relevant": [leave_ar]},
         {"qid": "t4", "question": "حماية البيانات الشخصية للعملاء", "category": "simple_ar",
          "relevant": [data_ar]},
         {"qid": "t5", "question": "سعر سهم الشركة في البورصة", "category": "no_answer",
@@ -99,15 +98,20 @@ def test_full_pipeline_writes_a_complete_run(tmp_path: Path) -> None:
     # Known BM25 failure kept on purpose: the question writes الإجازة السنوية with the
     # article "ال", the passage إجازة سنوية without it, and there is no Arabic stemming.
     assert bm25_rank["t1"] == ""
-    assert bm25_rank["t2"] == bm25_rank["t3"] == bm25_rank["t4"] == "1"
-    assert bm25["overall"]["hit@10"]["mean"] == 0.75
+    assert bm25_rank["t2"] == bm25_rank["t4"] == "1"
+    # t3 is English, answered in Arabic: it searches only Arabic passages, where BM25
+    # shares no word with it.
+    assert bm25_rank["t3"] == ""
+    assert bm25["overall"]["hit@10"]["mean"] == 0.5
     assert len(rows) == 4 * 5  # every system, every question, no_answer included
     no_answer = [r for r in rows if r["category"] == "no_answer"]
     assert all(r["recall@5"] == "" for r in no_answer)
     assert "Overall" in (run_dir / "summary.md").read_text(encoding="utf-8")
 
-    # t1 is bm25's only miss in the top 10; its cause was confirmed by a person.
-    assert metrics["failures"]["counts"]["bm25"]["confirmed"] == {"normalization": 1}
+    # bm25 misses t1 and t3 in the top 10; only t1's cause was confirmed by a person.
+    assert metrics["failures"]["counts"]["bm25"]["confirmed"] == {
+        "normalization": 1, "unconfirmed": 1
+    }  # fmt: skip
     assert metrics["failures"]["confirmed_but_found"] == []
     report = (run_dir / "failures.md").read_text(encoding="utf-8")
     assert "### bm25 · t1 · simple_ar" in report

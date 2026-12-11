@@ -1,8 +1,17 @@
 """The cross-lingual gap, checked on values small enough to work out by hand."""
 
+from typing import Literal
+
 import pytest
 
-from arag.eval.crosslingual import cross_lingual_gaps, pair_gap
+from arag.eval.crosslingual import (
+    cross_lingual_gaps,
+    off_corpus_labels,
+    pair_gap,
+    target_corpus,
+    target_language,
+)
+from arag.passages import Passage
 
 SAMPLES = 1000
 CONF = 0.95
@@ -72,3 +81,38 @@ def test_gaps_follow_the_pairs_per_direction() -> None:
     assert by_metric["mrr@10"]["gap"]["mean"] == -0.25
     assert by_metric["recall@5"]["same_language"]["mean"] == 1.0
     assert by_metric["recall@5"]["cross_lingual"]["mean"] == 0.5
+
+
+def test_only_cross_lingual_categories_have_a_target_language() -> None:
+    assert target_language("ar_to_en") == "en"
+    assert target_language("en_to_ar") == "ar"
+    assert target_language("simple_ar") is None
+    assert target_language("mixed_lang") is None
+
+
+def test_target_corpus_keeps_only_the_language() -> None:
+    passages = [_passage("a", "ar"), _passage("e", "en"), _passage("m", "mixed")]
+    assert [p.passage_id for p in target_corpus(passages, "en")] == ["e"]
+    assert [p.passage_id for p in target_corpus(passages, "ar")] == ["a"]
+
+
+def test_labels_outside_the_search_corpus_are_reported() -> None:
+    langs = {"a": "ar", "e": "en", "m": "mixed"}
+    labels = [
+        ("q1", "ar_to_en", ["e"]),  # fine
+        ("q5", "ar_to_en", ["m"]),  # mixed passages are not searched
+        ("q2", "ar_to_en", ["a"]),  # Arabic passage, but the question searches English
+        ("q3", "simple_ar", ["e"]),  # not cross-lingual: never checked
+        ("q4", "en_to_ar", ["gone"]),  # unknown id
+    ]
+    assert off_corpus_labels(labels, langs) == [
+        "q5: m is not in the en passages that ar_to_en searches",
+        "q2: a is not in the en passages that ar_to_en searches",
+        "q4: gone is not in the ar passages that en_to_ar searches",
+    ]
+
+
+def _passage(pid: str, lang: Literal["ar", "en", "mixed"]) -> Passage:
+    return Passage(
+        passage_id=pid, doc_id="d", lang=lang, page_start=1, page_end=1, text="x", flags=[]
+    )
