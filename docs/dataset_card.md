@@ -1,7 +1,7 @@
 # Dataset card
 
-Status: **documents collected, questions not written yet.** This card is updated as
-the question set grows.
+Status: **documents collected, first question set (107 questions) in place.** This
+card is updated as the question set grows.
 
 ## Purpose
 
@@ -23,10 +23,36 @@ command fetches them from the publishers.
 
 ## Questions
 
-To be written by hand by the project owner; see `data/qrels/README.md`.
-Planned: about 150 questions across nine fixed categories (`simple_ar`, `ar_to_en`,
-`en_to_ar`, `mixed_lang`, `spelling_variant`, `paraphrase`, `numbers_dates`,
-`multi_passage`, `no_answer`).
+107 questions in `data/qrels/questions.jsonl`, across the nine fixed categories:
+
+| Category | Questions |
+|---|---|
+| `simple_ar` | 28 |
+| `ar_to_en` | 12 |
+| `en_to_ar` | 12 |
+| `numbers_dates` | 12 |
+| `paraphrase` | 11 |
+| `no_answer` | 10 |
+| `mixed_lang` | 8 |
+| `spelling_variant` | 8 |
+| `multi_passage` | 6 |
+
+Every `ar_to_en` and `en_to_ar` question has a `simple_ar` twin about the same fact
+(12 + 12 pairs), used for the cross-lingual gap.
+
+**Provenance.** This first set was drafted by an AI assistant at the owner's request,
+then reviewed and accepted by the owner. Each label was checked by a script that the
+passage contains the answering phrase, and the corpus was searched for other passages
+with the same phrase. Labelling conventions:
+
+- Arabic questions label Arabic passages, English questions English passages;
+  `ar_to_en` labels English passages only, `en_to_ar` Arabic passages only;
+  `mixed_lang` labels both.
+- A question that names a source labels only that source; an unscoped question also
+  labels company policies that give the same answer.
+- Facts whose Arabic and English versions disagree are not used for twins.
+
+See `data/qrels/README.md` for the format and how to add questions.
 
 Each question may carry a short reference answer (`answer`), also written by hand, used
 to judge answer correctness (decision 016). `no_answer` questions have none: the
@@ -43,6 +69,13 @@ expected behaviour is to abstain.
   labels a sample of judge decisions (`data/qrels/judge_labels.jsonl`, sampled blind by
   `arag judge-sample`); agreement (percent and Cohen's kappa, per language) is reported
   with every judged run. **Agreement numbers: not measured yet** (no labels written).
+- The first question set was drafted from the passage text, and labels were found by
+  phrase search. Questions may therefore share more words with their answers than
+  real user questions do, which can favour keyword search (BM25). The `paraphrase`
+  category is the check on this.
+- 12 questions carry a `CHECK` note: a passage that may also answer them was not
+  labelled, or the label rests on a reading that a second look could change. Recall
+  on those questions may be slightly underestimated.
 - Public documents only; real internal enterprise documents (emails, tickets,
   spreadsheets) are not represented.
 
