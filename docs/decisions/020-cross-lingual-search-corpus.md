@@ -10,9 +10,11 @@ its own language when a same-language answer exists", never research question 3.
 labels); keep the whole corpus and report 0 (measures nothing about cross-lingual
 matching); search only passages in the answer's language (chosen by the owner).
 
-**Decision.** `ar_to_en` questions are searched in `en` and `mixed` passages, `en_to_ar`
-in `ar` and `mixed` passages. Each system is built once per target language on that
-subset. A cross-lingual label outside its question's search corpus stops the run.
+**Decision.** `ar_to_en` questions are searched in `en` passages only, `en_to_ar` in
+`ar` passages only. Each system is built once per target language on that subset.
+`mixed` passages are left out: in a first try that kept them, BM25 matched them on the
+question's own language and they took the top rank for all 24 questions, which also
+dragged hybrid down. No cross-lingual label is a mixed passage. A cross-lingual label outside its question's search corpus stops the run.
 Every other category still searches the whole corpus.
 
 **Consequences.** Cross-lingual scores measure matching across languages on a smaller

@@ -35,9 +35,11 @@ def target_corpus(passages: list[Passage], lang: str) -> list[Passage]:
         lang: `ar` or `en`.
 
     Returns:
-        The passages in `lang`, plus `mixed` passages, which hold both languages.
+        The passages in `lang` only. `mixed` passages are left out: they also hold the
+        question's language, so keyword search would match them on the question's own
+        words.
     """
-    return [p for p in passages if p.lang in (lang, "mixed")]
+    return [p for p in passages if p.lang == lang]
 
 
 def off_corpus_labels(
@@ -58,7 +60,7 @@ def off_corpus_labels(
         if lang is None:
             continue
         for pid in relevant:
-            if langs.get(pid) not in (lang, "mixed"):
+            if langs.get(pid) != lang:
                 problems.append(
                     f"{qid}: {pid} is not in the {lang} passages that {category} searches"
                 )

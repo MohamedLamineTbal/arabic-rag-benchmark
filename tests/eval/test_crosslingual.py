@@ -90,21 +90,23 @@ def test_only_cross_lingual_categories_have_a_target_language() -> None:
     assert target_language("mixed_lang") is None
 
 
-def test_target_corpus_keeps_the_language_and_mixed_passages() -> None:
+def test_target_corpus_keeps_only_the_language() -> None:
     passages = [_passage("a", "ar"), _passage("e", "en"), _passage("m", "mixed")]
-    assert [p.passage_id for p in target_corpus(passages, "en")] == ["e", "m"]
-    assert [p.passage_id for p in target_corpus(passages, "ar")] == ["a", "m"]
+    assert [p.passage_id for p in target_corpus(passages, "en")] == ["e"]
+    assert [p.passage_id for p in target_corpus(passages, "ar")] == ["a"]
 
 
 def test_labels_outside_the_search_corpus_are_reported() -> None:
     langs = {"a": "ar", "e": "en", "m": "mixed"}
     labels = [
-        ("q1", "ar_to_en", ["e", "m"]),  # fine
+        ("q1", "ar_to_en", ["e"]),  # fine
+        ("q5", "ar_to_en", ["m"]),  # mixed passages are not searched
         ("q2", "ar_to_en", ["a"]),  # Arabic passage, but the question searches English
         ("q3", "simple_ar", ["e"]),  # not cross-lingual: never checked
         ("q4", "en_to_ar", ["gone"]),  # unknown id
     ]
     assert off_corpus_labels(labels, langs) == [
+        "q5: m is not in the en passages that ar_to_en searches",
         "q2: a is not in the en passages that ar_to_en searches",
         "q4: gone is not in the ar passages that en_to_ar searches",
     ]
