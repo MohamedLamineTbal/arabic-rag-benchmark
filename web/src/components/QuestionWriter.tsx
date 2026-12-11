@@ -167,7 +167,7 @@ export function QuestionWriter({ source }: { source: QuestionSource }) {
                 )}
                 <Flags flags={p.flags} />
               </span>
-              <PassageText text={p.text} lang={p.doc_id ? p.lang : undefined} />
+              <PassageText text={p.text} display={p.display_text} lang={p.doc_id ? p.lang : undefined} />
             </label>
           ))}
         </div>

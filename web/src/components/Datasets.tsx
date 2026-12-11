@@ -201,7 +201,7 @@ function PagesView({ collectionId, detail, config }: { collectionId: string; det
                 .join(" ")}
             </span>
           </div>
-          <PassageText text={p.text || "(no text extracted)"} lang={lang} />
+          <PassageText text={p.text || "(no text extracted)"} display={p.display_text || undefined} lang={lang} />
         </article>
       ))}
     </div>
@@ -247,7 +247,7 @@ function ChunksView({ collectionId, config }: { collectionId: string; config: st
             </span>
             <Flags flags={p.flags} />
           </div>
-          <PassageText text={p.text} lang={p.lang} />
+          <PassageText text={p.text} display={p.display_text} lang={p.lang} />
         </article>
       ))}
     </div>

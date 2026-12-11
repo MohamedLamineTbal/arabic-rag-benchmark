@@ -66,6 +66,9 @@ class PassageOut(BaseModel):
     page_start: int
     page_end: int
     text: str
+    display_text: str = Field(
+        description="The text to show: `text` with the PDF lam-alef swap repaired when flagged."
+    )
     flags: list[str] = Field(description="Extraction problems of the passage's pages.")
 
 
@@ -299,9 +302,20 @@ class IngestResult(BaseModel):
     report_md: str
 
 
+class StoredPassageOut(Passage):
+    """A stored passage, with the text to show next to the extracted text."""
+
+    display_text: str = Field(
+        description="The text to show: `text` with the PDF lam-alef swap repaired when flagged."
+    )
+
+
 class Page(BaseModel):
     number: int
     text: str = Field(description="Text as extracted, before header and footer removal.")
+    display_text: str = Field(
+        description="The text to show: `text` with the PDF lam-alef swap repaired when flagged."
+    )
     flags: list[str]
     stats: dict[str, int]
 
@@ -316,7 +330,7 @@ class Passages(BaseModel):
     collection_id: str
     chunking: str
     total: int
-    passages: list[Passage]
+    passages: list[StoredPassageOut]
 
 
 class Questions(BaseModel):

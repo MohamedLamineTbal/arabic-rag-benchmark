@@ -102,6 +102,7 @@ def test_search_returns_passages_with_pages_lang_flags_and_scores(
     assert top.passage.model_dump() == {
         **corpus()[0].model_dump(),
         "title": None,  # no documents CSV in the test project
+        "display_text": corpus()[0].text,  # not flagged: shown as extracted
     }
     assert len(response.results["dense"]) == 3
 
