@@ -3,6 +3,42 @@
 Newest first. Every entry: date, hypothesis, change, result, conclusion.
 Experiments that did not work stay in the log.
 
+## 2026-12-11: First results on the 107-question set (baseline, ablation, lam_alef)
+
+Runs `20261211-193954_baseline`, `20261211-194000_norm-ablation`,
+`20261211-194118_lam-alef` (commit dd281d3). recall@5, 95% CIs, 1,000 seeded resamples.
+
+- **Hypothesis.** Dense and hybrid beat BM25; each normalization rule helps BM25 a
+  little; repairing the swapped lam-alef helps every method.
+- **Change.** First question set (#3). Cross-lingual questions now search only the
+  answer's language (decision 020): the first baseline scored 0.000 on all 24 of them
+  because the same-language version of the answer always ranked first. A second try
+  kept mixed passages in that search; BM25 then ranked a mixed passage first for all
+  24, so they were removed. Both earlier runs stay in `results/`.
+- **Result.**
+  - Overall: BM25 0.461 [0.370, 0.546], dense 0.536 [0.441, 0.625], hybrid 0.577
+    [0.485, 0.665], hybrid + rerank 0.748 [0.672, 0.815]. Against BM25: rerank +0.287
+    [0.187, 0.381] better, hybrid +0.116 [0.029, 0.207] better, dense +0.075
+    [-0.028, 0.175] no difference shown (dense is better at recall@10).
+  - BM25 is best on `simple_ar` (0.833) and `numbers_dates` (0.875) and weakest on
+    `paraphrase` (0.288) and `mixed_lang` (0.312).
+  - Cross-lingual (twin pairs): BM25 0.000 both ways. Dense ar→en 0.625 vs twin 0.736,
+    en→ar 0.417 vs 0.667, no gap shown. Hybrid en→ar 0.167 vs 0.667, gap -0.500
+    [-0.750, -0.250] worse: fusing a BM25 list that cannot match hurts. Rerank ar→en
+    0.917, en→ar 0.667, no gap shown.
+  - Ablation (BM25, each rule alone vs none): only tatweel removal is shown to help
+    (+0.049 [0.003, 0.103]); all six rules together +0.085 [0.033, 0.138].
+    lam_alef alone +0.023 [0.000, 0.058], prefixes +0.012 [-0.034, 0.053]: no
+    difference shown.
+  - lam_alef on vs off, mean recall@5: BM25 0.461 → 0.480, dense 0.536 → 0.527,
+    hybrid 0.577 → 0.599, rerank 0.748 → 0.754. Paired intervals per method still to
+    be added to this entry.
+- **Conclusion.** Reranking is the only large, clear win. Most single normalization
+  rules do nothing measurable on this set. The lam-alef repair moves results by about
+  two points at most, far less than the 35% of flagged passages suggests: other words
+  in a passage still match. The questions were drafted from passage text, which may
+  favour BM25 (dataset card); paraphrase scores are the check on that.
+
 ## 2026-12-08: Lam-alef repair and article prefix rules, before/after on real text
 
 - **Hypothesis.** Repairing the swapped lam-alef (research question 4, extraction)
