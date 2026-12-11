@@ -19,7 +19,7 @@ from tests.retrievers.helpers import FakeEncoder, FakeScorer, corpus
 
 QUESTIONS = [
     {"qid": "t1", "question": "إجازة سنوية", "category": "simple_ar", "relevant": ["p1"]},
-    {"qid": "t2", "question": "annual leave", "category": "en_to_ar", "relevant": ["p1", "p3"]},
+    {"qid": "t2", "question": "annual leave", "category": "en_to_ar", "relevant": ["p1"]},
     {"qid": "t3", "question": "سعر السهم", "category": "no_answer", "relevant": []},
 ]
 

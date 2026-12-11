@@ -34,7 +34,9 @@ def render_summary(summary: dict[str, Any]) -> str:
         f"{summary['n_questions']} questions, {summary['n_answerable']} with an answer. "
         f"Values are means with {conf}% bootstrap confidence intervals "
         f"({summary['bootstrap_samples']} resamples). `no_answer` questions have no "
-        "ranking metrics; their retrieved passages are in per_query.csv.",
+        "ranking metrics; their retrieved passages are in per_query.csv. "
+        "`ar_to_en` and `en_to_ar` questions are searched only in the "
+        "passages of the answer's language, plus mixed passages.",
         "",
         "## Overall",
         "",
