@@ -4,6 +4,10 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- The API loads the served config's search models when it starts, in the
+  background, so the first search no longer takes about a minute; `/health` says
+  whether they are loaded and the Playground shows a notice while they load.
+  `api.warm_up: false` turns this off.
 - Playground answer box: with a config that has a `generation` section, "Write an
   answer" calls `/ask` and shows the claims with the passages they cite, abstentions,
   and problems in the reply as written. `GET /configs` says which configs can answer.
