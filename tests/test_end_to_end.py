@@ -278,7 +278,7 @@ def test_run_with_generation_writes_cited_answers(tmp_path: Path) -> None:
     assert all(len(a.context) <= 5 for a in answers)  # generation.k
     metrics = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
     gen = metrics["generation"]
-    assert gen["model"] == "claude-opus-5-5"
+    assert gen["model"] == "openai/gpt-oss-120b"  # the model id in configs/generation.yaml
     assert gen["served_by"] == ["fake-llm-served"]
     assert gen["prompt_version"] == ["answer-v1"]
     assert gen["counts"]["bm25"]["questions"] == 5

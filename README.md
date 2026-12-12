@@ -137,8 +137,9 @@ from the top five passages, as claims that each cite passage ids, or abstains wh
 passages do not contain the answer ([decision 016](docs/decisions/016-answer-prompt-and-citations.md)).
 
 ```bash
-make install-llm                       # adds the anthropic SDK
-export ANTHROPIC_API_KEY=...           # read from the environment, never stored
+make install-llm                       # adds the anthropic and openai SDKs
+export GROQ_API_KEY=...                # Groq (the default); ANTHROPIC_API_KEY for Claude
+                                       # read from the environment, never stored
 uv run arag ask -c configs/generation.yaml "ما مدة فترة التجربة؟"
 uv run arag evaluate -c configs/generation.yaml --name answers   # + answers.jsonl
 ```
