@@ -31,6 +31,7 @@ api = [
 ]
 llm = [
     "anthropic>=2.18.0",
+    "openai>=3.67.0",
 ]
 qdrant = [
     "qdrant-client>=1.20.0",
@@ -61,7 +62,7 @@ files = ["src"]
 python_version = "3.12"
 
 [[tool.mypy.overrides]]
-module = ["anthropic", "anthropic.*", "gradio", "fastapi", "fastapi.*", "uvicorn", "rank_bm25", "torch", "sentence_transformers", "pdfplumber", "fitz", "pymupdf", "qdrant_client", "qdrant_client.*"]
+module = ["anthropic", "anthropic.*", "openai", "openai.*", "gradio", "fastapi", "fastapi.*", "uvicorn", "rank_bm25", "torch", "sentence_transformers", "pdfplumber", "fitz", "pymupdf", "qdrant_client", "qdrant_client.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]

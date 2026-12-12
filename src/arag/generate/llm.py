@@ -21,6 +21,10 @@ from arag.config import LLMConfig
 logger = logging.getLogger(__name__)
 
 API_KEY_VARIABLE = "ANTHROPIC_API_KEY"
+# A reply that finished normally: Anthropic says end_turn, OpenAI-compatible APIs say stop.
+NORMAL_STOP_REASONS = (None, "end_turn", "stop")
+GROQ_API_KEY_VARIABLE = "GROQ_API_KEY"
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"  # Groq's OpenAI-compatible endpoint (022)
 
 
 class GenerationError(RuntimeError):
@@ -154,6 +158,76 @@ class AnthropicGenerator:
         )
 
 
+class GroqGenerator:
+    """Open models on Groq through its OpenAI-compatible Chat Completions API, with JSON replies.
+
+    The key is read from the GROQ_API_KEY environment variable and never stored. The
+    request's `effort` is part of the cache key but is not sent: not every model on Groq
+    accepts a reasoning effort (decision 022).
+    """
+
+    def __init__(self, settings: LLMConfig) -> None:
+        """Create the API client.
+
+        Args:
+            settings: model id, timeout and retries.
+
+        Raises:
+            GenerationError: when the `llm` extra is not installed or the key is not set.
+        """
+        try:
+            import openai
+        except ImportError:
+            raise GenerationError(
+                "answer generation needs the 'llm' extra: run `make install-llm`"
+            ) from None
+        if not os.environ.get(GROQ_API_KEY_VARIABLE):
+            raise GenerationError(
+                f"set the {GROQ_API_KEY_VARIABLE} environment variable to call {settings.model}; "
+                "cached answers are reused without it only when every call is cached"
+            )
+        self.name = settings.model
+        self._client = openai.OpenAI(
+            api_key=os.environ[GROQ_API_KEY_VARIABLE],
+            base_url=GROQ_BASE_URL,
+            timeout=settings.timeout_s,
+            max_retries=settings.max_retries,
+        )
+
+    def complete(self, request: LLMRequest) -> LLMResponse:
+        """Send one Chat Completions request and return its text reply."""
+        # Plain dicts stand for the SDK's typed parameters, which CI does not install.
+        messages: Any = [
+            {"role": "system", "content": request.system},
+            {"role": "user", "content": request.user},
+        ]
+        response_format: Any = {
+            "type": "json_schema",
+            "json_schema": {"name": "reply", "schema": request.schema, "strict": True},
+        }
+        response = self._client.chat.completions.create(
+            model=self.name,
+            max_tokens=request.max_tokens,
+            messages=messages,
+            response_format=response_format,
+        )
+        choice = response.choices[0]
+        usage = response.usage
+        return LLMResponse(
+            text=choice.message.content or "",
+            model=response.model,
+            stop_reason=choice.finish_reason,
+            input_tokens=usage.prompt_tokens if usage else 0,
+            output_tokens=usage.completion_tokens if usage else 0,
+        )
+
+
+GENERATORS: dict[str, type[AnthropicGenerator] | type[GroqGenerator]] = {
+    "anthropic": AnthropicGenerator,
+    "groq": GroqGenerator,
+}
+
+
 class CacheOnlyGenerator:
     """Stands in for the model when no key is set: every request must already be cached."""
 
@@ -176,7 +250,7 @@ def make_generator(settings: LLMConfig) -> Generator:
     then stops with the reason.
     """
     try:
-        return AnthropicGenerator(settings)
+        return GENERATORS[settings.provider](settings)
     except GenerationError as exc:
         logger.warning("%s; only cached replies can be used", exc)
         return CacheOnlyGenerator(settings, str(exc))
