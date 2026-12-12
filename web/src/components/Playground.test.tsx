@@ -37,6 +37,28 @@ const search: SearchResponse = {
 describe("Playground", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("says the search models are loading until the server has loaded them", async () => {
+    const health = (search: string) => ({ status: "ok", version: "0", config: "default", search });
+    let state = "loading";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/health")) return new Response(JSON.stringify(health(state)), { status: 200 });
+        if (url.endsWith("/configs")) return new Response(JSON.stringify(configs), { status: 200 });
+        if (url.endsWith("/questions")) return new Response(JSON.stringify({ detail: "none" }), { status: 409 });
+        return new Response(JSON.stringify(search), { status: 200 });
+      }),
+    );
+    render(<Playground />);
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Loading the search models");
+    state = "ready";
+    fireEvent.change(screen.getByLabelText("Question"), { target: { value: "ما صافي الربح؟" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText("صافي الربح ٥٠٠")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
   it("searches the available methods and shows their passages", async () => {
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
       url.endsWith("/questions")

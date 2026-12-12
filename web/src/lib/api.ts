@@ -11,10 +11,14 @@ import type { FailureRecord, RunComparison } from "./reports";
 export type Lang = "ar" | "en" | "mixed";
 export type RetrieverName = "bm25" | "dense" | "hybrid" | "rerank";
 
+/** Whether the served config's search models are loaded (see `Health.search` in schemas.py). */
+export type SearchState = "idle" | "loading" | "ready" | "failed";
+
 export interface Health {
   status: "ok";
   version: string;
   config: string;
+  search: SearchState;
 }
 
 export interface SystemInfo {

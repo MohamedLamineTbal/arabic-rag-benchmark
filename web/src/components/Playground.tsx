@@ -7,6 +7,9 @@ import { AnswerBox } from "./AnswerBox";
 import { ErrorBox } from "./ErrorBox";
 import { ResultColumn } from "./ResultColumn";
 
+/** How often to ask the server whether its search models are loaded. */
+const LOADING_POLL_MS = 2000;
+
 export interface PlaygroundProps {
   initialQuery?: string;
   initialRelevant?: string;
@@ -29,6 +32,28 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
   const [answer, setAnswer] = useState<AskResponse | null>(null);
   const [answerError, setAnswerError] = useState<unknown>(null);
   const [answering, setAnswering] = useState(false);
+  const [modelsLoading, setModelsLoading] = useState(false);
+
+  useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      api
+        .health()
+        .then((health) => {
+          if (stopped) return;
+          const loading = health.search === "loading";
+          setModelsLoading(loading);
+          if (loading) timer = setTimeout(check, LOADING_POLL_MS);
+        })
+        .catch(() => setModelsLoading(false));
+    };
+    check();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, []);
 
   useEffect(() => {
     api
@@ -87,6 +112,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
     setError(null);
     try {
       setResult(await api.search({ query: query.trim(), config: configName, systems: selected, k }));
+      setModelsLoading(false); // a search waits for the models, so they are loaded now
     } catch (err) {
       setError(err);
       setResult(null);
@@ -177,6 +203,12 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
         {config && !config.ingested && (
           <p className="notice">This config is not ingested yet: run `uv run arag ingest -c configs/{config.name}.yaml`.</p>
         )}
+        {modelsLoading && config?.served && (
+          <p className="notice" role="status">
+            Loading the search models. This happens once after the server starts and takes about a minute. You can
+            search now: the first search waits for it, later searches take under a second.
+          </p>
+        )}
         {labelled.length > 0 && (
           <label>
             Labelled question (fills the question and its labelled passages)
@@ -201,7 +233,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
         </label>
         <div className="row">
           <button className="primary" type="submit" disabled={busy || !query.trim() || selected.length === 0}>
-            {busy ? "Searching…" : "Search"}
+            {busy ? (modelsLoading ? "Searching… (loading models)" : "Searching…") : "Search"}
           </button>
           {config?.generation ? (
             <>
