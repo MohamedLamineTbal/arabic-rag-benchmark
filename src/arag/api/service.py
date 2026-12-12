@@ -46,6 +46,7 @@ from arag.api.schemas import (
     RunSummary,
     SavedConfig,
     SearchResponse,
+    SearchState,
     StoredPassageOut,
     SystemInfo,
 )
@@ -223,6 +224,9 @@ def describe_configs(registry: ConfigRegistry) -> list[ConfigInfo]:
     ]
 
 
+WARM_UP_QUERY = "warm up"  # any non-blank text: a blank query builds no retriever
+
+
 @dataclass
 class _CachedService:
     stamp: tuple[int, int]
@@ -266,6 +270,7 @@ class SearchPool:
         self._generator = generator
         self._services: dict[str, _CachedService] = {}
         self._lock = threading.Lock()
+        self._states: dict[str, SearchState] = {}
 
     def _cached(self, name: str) -> _CachedService:
         path = self.registry.path(name)
@@ -282,6 +287,43 @@ class SearchPool:
                 )
                 self._services[name] = cached
             return cached
+
+    def state(self, config: str | None = None) -> SearchState:
+        """Return whether a config's search models are loaded (None means the served one)."""
+        return self._states.get(self.registry.resolve_name(config), "idle")
+
+    def warm(self, config: str | None = None) -> None:
+        """Load a config's passages and models, and build every system it can run.
+
+        The first search otherwise does this and takes about a minute. Failures are
+        logged and reported by `state`, not raised: the first search then retries.
+
+        Args:
+            config: a config name; None means the served one.
+        """
+        name = self.registry.resolve_name(config)
+        self._states[name] = "loading"
+        try:
+            cached = self._cached(name)
+            with cached.lock:
+                cached.service.search(WARM_UP_QUERY, cached.service.systems(), 1)
+        except Exception:
+            logger.exception("could not load the search models of %s", name)
+            self._states[name] = "failed"
+            return
+        self._states[name] = "ready"
+        logger.info("search models of %s are loaded", name)
+
+    def warm_in_background(self, config: str | None = None) -> threading.Thread:
+        """Start `warm` in a daemon thread, so the server answers while models load.
+
+        Returns:
+            The started thread (tests join it).
+        """
+        self._states[self.registry.resolve_name(config)] = "loading"
+        thread = threading.Thread(target=self.warm, args=(config,), name="warm-up", daemon=True)
+        thread.start()
+        return thread
 
     def search(
         self, query: str, config: str | None, systems: list[str] | None, k: int | None

@@ -113,6 +113,32 @@ def test_search_returns_passages_with_pages_lang_flags_and_scores(
     assert len(response.results["dense"]) == 3
 
 
+def test_warm_up_builds_every_system_before_the_first_search(registry: ConfigRegistry) -> None:
+    encoder, scorer = FakeEncoder(), FakeScorer()
+    pool = SearchPool(registry, 2, encoder, scorer)
+    assert pool.state() == "idle"
+    pool.warm()
+    assert pool.state() == "ready" and pool.state("test") == "ready"
+    assert scorer.calls > 0  # the reranker ran once
+    before = encoder.calls
+    pool.search("إجازة سنوية", None, ["dense"], 2)
+    assert encoder.calls == before + 1  # only the query is encoded: passages were at warm-up
+
+
+def test_warm_up_in_the_background(registry: ConfigRegistry) -> None:
+    pool = _pool(registry)
+    thread = pool.warm_in_background()
+    assert pool.state() in ("loading", "ready")
+    thread.join(timeout=30)
+    assert pool.state() == "ready"
+
+
+def test_failed_warm_up_is_reported_not_raised(tmp_path: Path) -> None:
+    pool = _pool(ConfigRegistry(make_project(tmp_path, ingest=False)))
+    pool.warm()
+    assert pool.state() == "failed"
+
+
 def test_search_errors(registry: ConfigRegistry, tmp_path: Path) -> None:
     pool = _pool(registry)
     with pytest.raises(ValueError, match="top_k"):

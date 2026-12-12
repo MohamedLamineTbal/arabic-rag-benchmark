@@ -28,9 +28,27 @@ def client(served: Path) -> TestClient:
     return TestClient(create_app(served, FakeEncoder(), FakeScorer(), fake_runner()))
 
 
+def test_server_start_loads_the_search_models(served: Path) -> None:
+    with TestClient(create_app(served, FakeEncoder(), FakeScorer(), fake_runner())) as client:
+        deadline = time.monotonic() + 30
+        while client.get("/health").json()["search"] == "loading":
+            assert time.monotonic() < deadline, "warm-up did not finish"
+            time.sleep(0.05)
+        assert client.get("/health").json()["search"] == "ready"
+
+
+def test_warm_up_can_be_turned_off(served: Path) -> None:
+    data = yaml.safe_load(served.read_text(encoding="utf-8"))
+    data["api"]["warm_up"] = False
+    served.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    with TestClient(create_app(served, FakeEncoder(), FakeScorer(), fake_runner())) as client:
+        assert client.get("/health").json()["search"] == "idle"
+
+
 def test_health_and_docs(client: TestClient) -> None:
     health = client.get("/health").json()
     assert health["status"] == "ok" and health["config"] == "test"
+    assert health["search"] == "idle"  # no lifespan without `with TestClient(...)`
     assert client.get("/docs").status_code == 200
     paths = client.get("/openapi.json").json()["paths"]
     assert {

@@ -16,6 +16,8 @@ from arag.passages import Passage
 
 NAME_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
 
+SearchState = Literal["idle", "loading", "ready", "failed"]
+
 
 class Request(BaseModel):
     """Base for request bodies: unknown fields are errors."""
@@ -27,6 +29,13 @@ class Health(BaseModel):
     status: Literal["ok"]
     version: str
     config: str = Field(description="Name of the config the API was started with.")
+    search: SearchState = Field(
+        description=(
+            "Whether the served config's search models are loaded: `loading` while the "
+            "start-up warm-up runs, `ready` after it, `failed` if it failed (the first "
+            "search then loads them), `idle` when no warm-up was started."
+        )
+    )
 
 
 class SystemInfo(BaseModel):

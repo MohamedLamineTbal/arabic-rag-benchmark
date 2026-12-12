@@ -289,6 +289,7 @@ class ApiConfig(StrictModel):
     port: int = Field(gt=0, lt=65536)
     cors_origins: list[str]  # web frontends allowed to call the API from a browser
     search_results: int = Field(gt=0)  # passages per system when a search names no k
+    warm_up: bool = True  # load the served config's search models when the server starts
 
 
 class Config(StrictModel):

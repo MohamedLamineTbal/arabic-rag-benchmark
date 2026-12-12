@@ -5,7 +5,8 @@ type-checks under strict mypy whether or not FastAPI is installed. Each route on
 translates HTTP to a service call; behaviour lives in the service layer.
 """
 
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -88,7 +89,12 @@ def add_routes(app: FastAPI, state: ApiState) -> None:
     """Register every route on `app`, served from `state`."""
 
     def health() -> Health:
-        return Health(status="ok", version=package_version(), config=state.registry.served_name)
+        return Health(
+            status="ok",
+            version=package_version(),
+            config=state.registry.served_name,
+            search=state.search.state(),
+        )
 
     def configs() -> list[ConfigInfo]:
         return describe_configs(state.registry)
@@ -244,8 +250,18 @@ def create_app(
     state = build_state(config_path, encoder, scorer, runner, generator)
     api = state.served.api
     assert api is not None  # checked by build_state
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        if api.warm_up:  # in the background: the server answers while the models load
+            state.search.warm_in_background()
+        yield
+
     app = FastAPI(
-        title="Arabic RAG Benchmark API", version=package_version(), description=DESCRIPTION
+        title="Arabic RAG Benchmark API",
+        version=package_version(),
+        description=DESCRIPTION,
+        lifespan=lifespan,
     )
     app.add_middleware(
         CORSMiddleware,
