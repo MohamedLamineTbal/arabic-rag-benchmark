@@ -1,5 +1,5 @@
 # Answer generation: the default retrieval experiment, plus cited answers written by an open model on Groq
-# from the top passages of two systems (decisions 015, 016 and 022). Calls the API: needs
+# from the top passages of two systems (decisions 015, 016 and 023). Calls the API: needs
 # `make install-llm` and the GROQ_API_KEY environment variable; replies are cached.
 # For Claude instead: provider: anthropic, a Claude model id, and ANTHROPIC_API_KEY.
 seed: 42
@@ -115,7 +115,7 @@ generation:
     provider: groq           # anthropic | groq
     model: openai/gpt-oss-120b  # pinned model id; the model that served each reply is recorded
     max_tokens: 4096         # reply limit, thinking included
-    effort: medium           # sent to Anthropic only (decision 022); no temperature (decision 015)
+    effort: medium           # sent to Anthropic only (decision 023); no temperature (decision 015)
     timeout_s: 120
     max_retries: 2
   prompt_file: prompts/answer_v1.yaml

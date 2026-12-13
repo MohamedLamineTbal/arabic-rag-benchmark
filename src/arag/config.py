@@ -240,7 +240,7 @@ class EvaluationConfig(StrictModel):
 
 class LLMConfig(StrictModel):
     """A language model: Claude on the Anthropic Messages API (decision 015) or an open
-    model on Groq's OpenAI-compatible API (decision 022).
+    model on Groq's OpenAI-compatible API (decision 023).
 
     There is no temperature: replies are made repeatable by caching them on disk.
     `effort` is sent to Anthropic only; for Groq it is recorded but not sent.
@@ -290,6 +290,7 @@ class ApiConfig(StrictModel):
     port: int = Field(gt=0, lt=65536)
     cors_origins: list[str]  # web frontends allowed to call the API from a browser
     search_results: int = Field(gt=0)  # passages per system when a search names no k
+    warm_up: bool = True  # load the served config's search models when the server starts
 
 
 class Config(StrictModel):

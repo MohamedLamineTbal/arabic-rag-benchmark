@@ -24,7 +24,7 @@ API_KEY_VARIABLE = "ANTHROPIC_API_KEY"
 # A reply that finished normally: Anthropic says end_turn, OpenAI-compatible APIs say stop.
 NORMAL_STOP_REASONS = (None, "end_turn", "stop")
 GROQ_API_KEY_VARIABLE = "GROQ_API_KEY"
-GROQ_BASE_URL = "https://api.groq.com/openai/v1"  # Groq's OpenAI-compatible endpoint (022)
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"  # Groq's OpenAI-compatible endpoint (023)
 
 
 class GenerationError(RuntimeError):
@@ -163,7 +163,7 @@ class GroqGenerator:
 
     The key is read from the GROQ_API_KEY environment variable and never stored. The
     request's `effort` is part of the cache key but is not sent: not every model on Groq
-    accepts a reasoning effort (decision 022).
+    accepts a reasoning effort (decision 023).
     """
 
     def __init__(self, settings: LLMConfig) -> None:

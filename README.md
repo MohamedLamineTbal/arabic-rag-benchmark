@@ -187,12 +187,14 @@ make serve         # http://127.0.0.1:8000, interactive docs at /docs
 ```
 
 A backend for the web platform, over the same engine as the CLI (decision 010).
-Host, port, CORS origins and the default number of results are the config's `api`
-section.
+Host, port, CORS origins, the default number of results and `warm_up` are the
+config's `api` section. With `warm_up: true` the server loads the served config's
+search models in the background when it starts, so the first search does not wait
+for them.
 
 | Route | What it does |
 |---|---|
-| `GET /health` | status, version, served config |
+| `GET /health` | status, version, served config, and whether its search models are loaded (`search`: `loading`, `ready`, `failed` or `idle`) |
 | `GET /configs` | the configs next to the served one, their systems, ingested or not |
 | `POST /search` | passages per system, with text, pages, language, flags and scores |
 | `POST /ask` | a cited answer or an abstention from one system's passages, as the model wrote it; needs a `generation` section (409 without it, 503 when the reply is not cached and no key is set) |

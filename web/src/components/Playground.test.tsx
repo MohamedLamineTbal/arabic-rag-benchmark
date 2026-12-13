@@ -34,8 +34,75 @@ const search: SearchResponse = {
   },
 };
 
+/** Stub fetch with a server whose /health answers `health()` (a thrown error means unreachable). */
+function stubServer(health: () => string) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      if (url.endsWith("/health")) {
+        const search = health();
+        return new Response(JSON.stringify({ status: "ok", version: "0", config: "default", search }), { status: 200 });
+      }
+      if (url.endsWith("/configs")) return new Response(JSON.stringify(configs), { status: 200 });
+      if (url.endsWith("/questions")) return new Response(JSON.stringify({ detail: "none" }), { status: 409 });
+      return new Response(JSON.stringify(search), { status: 200 });
+    }),
+  );
+}
+
 describe("Playground", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("says the search models are loading until a search has loaded them", async () => {
+    let state = "loading";
+    stubServer(() => state);
+    render(<Playground />);
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Loading the search models");
+    state = "ready";
+    fireEvent.change(screen.getByLabelText("Question"), { target: { value: "ما صافي الربح؟" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText("صافي الربح ٥٠٠")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
+  });
+
+  it("hides the loading notice once the server says the models are loaded", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let state = "loading";
+    stubServer(() => state);
+    render(<Playground />);
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Loading the search models");
+    state = "ready";
+    await vi.advanceTimersByTimeAsync(2000);
+    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
+  });
+
+  it("keeps asking a server that is still starting", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let reachable = false;
+    stubServer(() => {
+      if (!reachable) throw new TypeError("Failed to fetch");
+      return "loading";
+    });
+    render(<Playground />);
+
+    await screen.findByLabelText("Question");
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    reachable = true;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await screen.findByRole("status")).toHaveTextContent("Loading the search models");
+  });
+
+  it("says when the server could not load the search models", async () => {
+    stubServer(() => "failed");
+    render(<Playground />);
+
+    expect(await screen.findByRole("status")).toHaveTextContent("could not be loaded");
+  });
 
   it("searches the available methods and shows their passages", async () => {
     const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>

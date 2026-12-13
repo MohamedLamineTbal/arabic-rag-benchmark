@@ -1,4 +1,4 @@
-# 022: open models on Groq as the answer and judge model
+# 023: open models on Groq as the answer and judge model
 
 **Context.** Answers and the LLM judge only supported Claude (decision 015). The owner
 has a free Groq key. Groq serves open models, among them `openai/gpt-oss-120b`,

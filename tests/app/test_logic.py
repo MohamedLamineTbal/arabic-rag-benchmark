@@ -43,6 +43,14 @@ def test_search_returns_rows_per_system(service: SearchService) -> None:
     assert all(len(rows) <= 2 for rows in results.values())
 
 
+def test_load_builds_every_system(service: SearchService) -> None:
+    assert not service.loaded()
+    service.search("إجازة سنوية", ["bm25"], 2)
+    assert not service.loaded()
+    service.load()
+    assert service.loaded()
+
+
 def test_search_blank_query_and_unknown_system(service: SearchService) -> None:
     assert service.search("  ", ["bm25"], 3) == {"bm25": []}
     with pytest.raises(ValueError, match="unknown"):

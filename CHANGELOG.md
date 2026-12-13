@@ -6,7 +6,11 @@ All notable changes. Dates are when a step is merged into `main`.
 
 - Answers and the LLM judge can use open models on Groq (`provider: groq`, key from
   `GROQ_API_KEY`); `configs/generation.yaml` now uses `openai/gpt-oss-120b` on Groq
-  (decision 022).
+  (decision 023).
+- The API loads the served config's search models when it starts, in the
+  background, so the first search no longer takes about a minute; `/health` says
+  whether they are loaded and the Playground shows a notice while they load.
+  `api.warm_up: false` turns this off.
 - Playground answer box: with a config that has a `generation` section, "Write an
   answer" calls `/ask` and shows the claims with the passages they cite, abstentions,
   and problems in the reply as written. `GET /configs` says which configs can answer.
