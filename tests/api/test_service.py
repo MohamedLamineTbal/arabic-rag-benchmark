@@ -313,8 +313,10 @@ def test_evaluation_job_succeeds(registry: ConfigRegistry) -> None:
 def test_evaluation_job_reports_failures(tmp_path: Path) -> None:
     jobs = EvaluationJobs(ConfigRegistry(make_project(tmp_path, questions=False)), fake_runner())
     done = jobs.wait(jobs.start(None, "x").job_id, timeout=60)
-    assert done.status == "failed"
-    assert done.error is not None and "QuestionsError" in done.error
+    assert done.status == "failed" and done.error is not None
+    assert done.error.startswith("The run stopped while evaluating.")
+    assert "data/qrels/questions.jsonl does not exist" in done.error
+    assert str(tmp_path) not in done.error  # no folder of the server's machine
 
 
 def test_one_evaluation_at_a_time(registry: ConfigRegistry) -> None:

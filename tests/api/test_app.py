@@ -122,6 +122,19 @@ def test_search_unknown_config_not_ingested(tmp_path: Path) -> None:
     assert client.post("/search", json={"query": "x"}).status_code == 409
 
 
+def test_error_replies_hide_the_server_folders(served: Path) -> None:
+    app = create_app(served, FakeEncoder(), FakeScorer(), fake_runner())
+    missing = served.parent.parent / "data" / "x.jsonl"  # served is configs/test.yaml
+
+    def fail() -> None:
+        raise ValueError(f"{missing} is invalid")
+
+    app.add_api_route("/fail", fail)
+    response = TestClient(app).get("/fail")
+    assert response.status_code == 422
+    assert response.json() == {"detail": "data/x.jsonl is invalid"}
+
+
 def test_evaluate_then_read_the_run(client: TestClient) -> None:
     started = client.post("/evaluations", json={"name": "api"})
     assert started.status_code == 202
