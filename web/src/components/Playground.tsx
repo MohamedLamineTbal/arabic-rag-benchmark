@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, type ConfigInfo, type Question, type SearchResponse } from "@/lib/api";
+import { api, type AskResponse, type ConfigInfo, type Question, type SearchResponse } from "@/lib/api";
 import { parseIds } from "@/lib/ranks";
+import { AnswerBox } from "./AnswerBox";
 import { ErrorBox } from "./ErrorBox";
 import { ResultColumn } from "./ResultColumn";
 
@@ -24,6 +25,10 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [labelled, setLabelled] = useState<Question[]>([]);
+  const [answerFrom, setAnswerFrom] = useState("");
+  const [answer, setAnswer] = useState<AskResponse | null>(null);
+  const [answerError, setAnswerError] = useState<unknown>(null);
+  const [answering, setAnswering] = useState(false);
 
   useEffect(() => {
     api
@@ -64,6 +69,8 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
     const next = configs.find((c) => c.name === name);
     setConfigName(name);
     setResult(null);
+    setAnswer(null);
+    setAnswerError(null);
     const ready = next?.systems.filter((s) => s.available).map((s) => s.name) ?? [];
     setSelected(ready);
     setReference(next?.baseline && ready.includes(next.baseline) ? next.baseline : (ready[0] ?? ""));
@@ -85,6 +92,22 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
       setResult(null);
     } finally {
       setBusy(false);
+    }
+  }
+
+  const answerSystem = selected.includes(answerFrom) ? answerFrom : (selected[0] ?? "");
+
+  async function writeAnswer() {
+    if (!query.trim() || !answerSystem) return;
+    setAnswering(true);
+    setAnswerError(null);
+    try {
+      setAnswer(await api.ask({ query: query.trim(), config: configName, system: answerSystem }));
+    } catch (err) {
+      setAnswerError(err);
+      setAnswer(null);
+    } finally {
+      setAnswering(false);
     }
   }
 
@@ -180,8 +203,34 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
           <button className="primary" type="submit" disabled={busy || !query.trim() || selected.length === 0}>
             {busy ? "Searching…" : "Search"}
           </button>
+          {config?.generation ? (
+            <>
+              <label>
+                Answer from
+                <select value={answerSystem} onChange={(e) => setAnswerFrom(e.target.value)}>
+                  {selected.map((name) => (
+                    <option key={name}>{name}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                onClick={writeAnswer}
+                disabled={answering || !query.trim() || !answerSystem}
+                title="Claude writes an answer from this method's top passages, citing them"
+              >
+                {answering ? "Writing…" : "Write an answer"}
+              </button>
+            </>
+          ) : (
+            config && (
+              <span className="muted">Pick a config with a generation section (e.g. generation) to get a written answer.</span>
+            )
+          )}
         </div>
       </form>
+      <ErrorBox error={answerError} />
+      {answer && <AnswerBox result={answer} />}
       <ErrorBox error={error} />
       {result && (
         <div className="columns">

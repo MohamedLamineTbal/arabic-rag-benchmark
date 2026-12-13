@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { vi } from "vitest";
-import type { ConfigInfo, SearchResponse } from "@/lib/api";
+import type { AskResponse, ConfigInfo, SearchResponse } from "@/lib/api";
 import { Playground } from "./Playground";
 
 const configs: ConfigInfo[] = [
@@ -82,5 +82,55 @@ describe("Playground", () => {
     );
     render(<Playground />);
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("backend down"));
+  });
+
+  it("writes a cited answer when the config has a generation section", async () => {
+    const withGeneration = [{ ...configs[0], generation: true }];
+    const ask: AskResponse = {
+      config: "default",
+      query: "ما صافي الربح؟",
+      system: "bm25",
+      passages: search.results.bm25 ?? [],
+      answer: {
+        qid: "app",
+        system: "bm25",
+        question: "ما صافي الربح؟",
+        lang: "ar",
+        context: ["p1"],
+        abstained: false,
+        claims: [{ text: "صافي الربح ٥٠٠", citations: ["p1", "p9"] }],
+        problems: ["cites p9, which was not given"],
+        model: "claude-test",
+        prompt_version: "answer_v1",
+        stop_reason: "end_turn",
+        input_tokens: 10,
+        output_tokens: 5,
+        cached: true,
+      },
+    };
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify(url.endsWith("/ask") ? ask : url.endsWith("/configs") ? withGeneration : { questions: [] })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    render(<Playground />);
+    fireEvent.change(await screen.findByLabelText("Question"), { target: { value: "ما صافي الربح؟" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Write an answer" }));
+
+    const box = await screen.findByRole("region", { name: "Answer" });
+    expect(box).toHaveTextContent("صافي الربح ٥٠٠");
+    expect(screen.getByText("p9")).toHaveClass("bad");
+    expect(screen.getByRole("note")).toHaveTextContent("cites p9");
+    const post = fetchMock.mock.calls.find((c) => c[0].endsWith("/ask"));
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ query: "ما صافي الربح؟", config: "default", system: "bm25" });
+  });
+
+  it("points to a generation config when the chosen one cannot answer", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith("/configs") ? configs : { questions: [] }))),
+    );
+    render(<Playground />);
+    expect(await screen.findByText(/config with a generation section/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Write an answer" })).toBeNull();
   });
 });

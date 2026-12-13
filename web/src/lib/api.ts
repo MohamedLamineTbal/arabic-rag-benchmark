@@ -33,6 +33,7 @@ export interface ConfigInfo {
   chunking: string | null;
   baseline: string | null;
   systems: SystemInfo[];
+  generation?: boolean; // it has a `generation` section, so /ask can answer with it
 }
 
 export interface Passage {
@@ -43,6 +44,8 @@ export interface Passage {
   page_start: number;
   page_end: number;
   text: string;
+  /** The text to show: `text` with the PDF lam-alef swap repaired when flagged. */
+  display_text?: string;
   flags: string[];
 }
 
@@ -64,6 +67,43 @@ export interface SearchResponse {
   query: string;
   k: number;
   results: Record<string, Hit[]>;
+}
+
+export interface AskRequest {
+  query: string;
+  config?: string | null;
+  system?: string | null;
+}
+
+export interface Claim {
+  text: string;
+  citations: string[];
+}
+
+/** An answer as the model wrote it: never repaired, problems listed instead. */
+export interface Answer {
+  qid: string;
+  system: string;
+  question: string;
+  lang: "ar" | "en";
+  context: string[];
+  abstained: boolean;
+  claims: Claim[];
+  problems: string[];
+  model: string;
+  prompt_version: string;
+  stop_reason: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  cached: boolean;
+}
+
+export interface AskResponse {
+  config: string;
+  query: string;
+  system: string;
+  answer: Answer;
+  passages: Hit[];
 }
 
 export interface RunSummary {
@@ -273,6 +313,8 @@ export interface IngestResult {
 export interface Page {
   number: number;
   text: string;
+  /** The text to show: `text` with the PDF lam-alef swap repaired when flagged. */
+  display_text?: string;
   flags: string[];
   stats: Record<string, number>;
 }
@@ -405,6 +447,8 @@ export const api = {
     request<SavedConfig>("/configs", { method: "POST", body: JSON.stringify(draft) }, f),
   search: (body: SearchRequest, f?: Fetch) =>
     request<SearchResponse>("/search", { method: "POST", body: JSON.stringify(body) }, f),
+  ask: (body: AskRequest, f?: Fetch) =>
+    request<AskResponse>("/ask", { method: "POST", body: JSON.stringify(body) }, f),
   runs: (f?: Fetch) => request<RunSummary[]>("/runs", {}, f),
   run: (id: string, f?: Fetch) => request<RunDetail>(`/runs/${enc(id)}`, {}, f),
   queries: (id: string, filter: { system?: string; category?: string } = {}, f?: Fetch) =>

@@ -7,6 +7,9 @@ All notable changes. Dates are when a step is merged into `main`.
 - Answers and the LLM judge can use open models on Groq (`provider: groq`, key from
   `GROQ_API_KEY`); `configs/generation.yaml` now uses `openai/gpt-oss-120b` on Groq
   (decision 022).
+- Playground answer box: with a config that has a `generation` section, "Write an
+  answer" calls `/ask` and shows the claims with the passages they cite, abstentions,
+  and problems in the reply as written. `GET /configs` says which configs can answer.
 - `web/`: a Next.js + TypeScript app over the HTTP API, with light and dark mode
   and Arabic shown right to left in an Arabic font (#17).
 - Retrieval Playground: one question, methods side by side, scores, rank changes

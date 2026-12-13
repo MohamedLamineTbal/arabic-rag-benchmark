@@ -131,6 +131,8 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .hit:first-of-type { border-top: none; }
 .hit-meta { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; font-size: 0.8rem; color: var(--muted); }
 .hit-text { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.extracted-text { margin-top: 6px; font-size: 0.85em; color: var(--muted); }
+.extracted-text summary { cursor: pointer; }
 .hit.relevant { background: var(--good-bg); border-radius: 6px; padding-inline: 6px; }
 
 .arabic, [lang="ar"] { font-family: var(--font-arabic); font-size: 1.12em; line-height: 1.9; }
