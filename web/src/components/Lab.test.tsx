@@ -103,7 +103,9 @@ describe("JobStatusLine", () => {
       <JobStatusLine job={{ ...job, status: "succeeded", stage: "finished", run_id: "r1", finished_at: job.started_at }} />,
     );
     expect(screen.getByRole("link", { name: "Open results" })).toHaveAttribute("href", "/runs/r1");
-    rerender(<JobStatusLine job={{ ...job, status: "failed", error: "FileNotFoundError: x.pdf" }} />);
-    expect(screen.getByText("FileNotFoundError: x.pdf")).toBeInTheDocument();
+    const error = "The run stopped while ingesting. The server log has the full error.\ndata/raw/x.pdf not found";
+    rerender(<JobStatusLine job={{ ...job, status: "failed", error }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("The run stopped while ingesting.");
+    expect(screen.getByRole("alert")).toHaveTextContent("data/raw/x.pdf not found");
   });
 });
