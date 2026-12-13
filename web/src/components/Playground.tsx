@@ -1,11 +1,21 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, type AskResponse, type ConfigInfo, type Question, type SearchResponse } from "@/lib/api";
+import {
+  api,
+  type AskResponse,
+  type ConfigInfo,
+  type Question,
+  type SearchResponse,
+  type SearchState,
+} from "@/lib/api";
 import { parseIds } from "@/lib/ranks";
 import { AnswerBox } from "./AnswerBox";
 import { ErrorBox } from "./ErrorBox";
 import { ResultColumn } from "./ResultColumn";
+
+/** How often to ask the server whether its search models are loaded. */
+const LOADING_POLL_MS = 2000;
 
 export interface PlaygroundProps {
   initialQuery?: string;
@@ -29,6 +39,30 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
   const [answer, setAnswer] = useState<AskResponse | null>(null);
   const [answerError, setAnswerError] = useState<unknown>(null);
   const [answering, setAnswering] = useState(false);
+  const [models, setModels] = useState<SearchState>("idle");
+  const [healthChecks, setHealthChecks] = useState(0);
+
+  useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      api
+        .health()
+        .then((health) => {
+          if (stopped) return;
+          setModels(health.search);
+          if (health.search === "loading") timer = setTimeout(check, LOADING_POLL_MS);
+        })
+        .catch(() => {
+          if (!stopped) timer = setTimeout(check, LOADING_POLL_MS); // the server may still be starting
+        });
+    };
+    check();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [healthChecks]);
 
   useEffect(() => {
     api
@@ -87,6 +121,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
     setError(null);
     try {
       setResult(await api.search({ query: query.trim(), config: configName, systems: selected, k }));
+      setHealthChecks((n) => n + 1); // the search may have loaded the models
     } catch (err) {
       setError(err);
       setResult(null);
@@ -177,6 +212,18 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
         {config && !config.ingested && (
           <p className="notice">This config is not ingested yet: run `uv run arag ingest -c configs/{config.name}.yaml`.</p>
         )}
+        {models === "loading" && config?.served && (
+          <p className="notice" role="status">
+            Loading the search models. This happens once after the server starts and takes about a minute. You can
+            search now: the first search waits for it, later searches are fast.
+          </p>
+        )}
+        {models === "failed" && config?.served && (
+          <p className="notice" role="status">
+            The search models could not be loaded when the server started (the server log says why). The first search
+            loads them again and may take about a minute.
+          </p>
+        )}
         {labelled.length > 0 && (
           <label>
             Labelled question (fills the question and its labelled passages)
@@ -201,7 +248,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
         </label>
         <div className="row">
           <button className="primary" type="submit" disabled={busy || !query.trim() || selected.length === 0}>
-            {busy ? "Searching…" : "Search"}
+            {busy ? (models === "loading" ? "Searching… (loading models)" : "Searching…") : "Search"}
           </button>
           {config?.generation ? (
             <>

@@ -46,6 +46,7 @@ from arag.api.schemas import (
     RunSummary,
     SavedConfig,
     SearchResponse,
+    SearchState,
     StoredPassageOut,
     SystemInfo,
 )
@@ -266,14 +267,19 @@ class SearchPool:
         self._generator = generator
         self._services: dict[str, _CachedService] = {}
         self._lock = threading.Lock()
+        self._loading: set[str] = set()  # configs whose models are being loaded
+        self._failed: set[str] = set()  # configs whose last warm-up failed
 
-    def _cached(self, name: str) -> _CachedService:
+    def _stamp(self, name: str) -> tuple[Config, tuple[int, int]]:
         path = self.registry.path(name)
         cfg = load_config(path)
         passages = passages_path(cfg)
         if not passages.is_file():
             raise ConflictError(f"config {name!r} is not ingested; run `arag ingest` first")
-        stamp = (path.stat().st_mtime_ns, passages.stat().st_mtime_ns)
+        return cfg, (path.stat().st_mtime_ns, passages.stat().st_mtime_ns)
+
+    def _cached(self, name: str) -> _CachedService:
+        cfg, stamp = self._stamp(name)
         with self._lock:
             cached = self._services.get(name)
             if cached is None or cached.stamp != stamp:
@@ -282,6 +288,68 @@ class SearchPool:
                 )
                 self._services[name] = cached
             return cached
+
+    def state(self, config: str | None = None) -> SearchState:
+        """Return whether a config's search models are loaded (None means the served one).
+
+        `ready` is read from the loaded models themselves, so it turns back to `idle`
+        when the config or its passages change and the next search must reload them.
+        """
+        name = self.registry.resolve_name(config)
+        with self._lock:
+            if name in self._loading:
+                return "loading"
+            cached = self._services.get(name)
+            failed = name in self._failed
+        try:
+            fresh = cached is not None and cached.stamp == self._stamp(name)[1]
+        except (ConflictError, OSError, ValueError):
+            fresh = False
+        if fresh and cached is not None and cached.service.loaded():
+            return "ready"
+        return "failed" if failed else "idle"
+
+    def warm(self, config: str | None = None) -> None:
+        """Load a config's passages and models, and build every system it can run.
+
+        The first search otherwise does this and takes about a minute. Failures are
+        logged and reported by `state`, not raised; the first search then loads them.
+
+        Args:
+            config: a config name; None means the served one.
+        """
+        name = self.registry.resolve_name(config)
+        with self._lock:
+            self._loading.add(name)
+            self._failed.discard(name)
+        try:
+            cached = self._cached(name)
+            with cached.lock:
+                cached.service.load()
+        except Exception:
+            logger.exception("could not load the search models of %s", name)
+            with self._lock:
+                self._failed.add(name)
+        else:
+            logger.info("search models of %s are loaded", name)
+        finally:
+            with self._lock:
+                self._loading.discard(name)
+
+    def warm_in_background(self, config: str | None = None) -> threading.Thread:
+        """Start `warm` in a daemon thread, so the server answers while models load.
+
+        `state` reports `loading` from the moment this returns.
+
+        Returns:
+            The started thread (tests join it).
+        """
+        name = self.registry.resolve_name(config)
+        with self._lock:
+            self._loading.add(name)
+        thread = threading.Thread(target=self.warm, args=(name,), name="warm-up", daemon=True)
+        thread.start()
+        return thread
 
     def search(
         self, query: str, config: str | None, systems: list[str] | None, k: int | None
