@@ -48,7 +48,6 @@ def test_warm_up_can_be_turned_off(served: Path) -> None:
 def test_health_and_docs(client: TestClient) -> None:
     health = client.get("/health").json()
     assert health["status"] == "ok" and health["config"] == "test"
-    assert health["search"] == "idle"  # no lifespan without `with TestClient(...)`
     assert client.get("/docs").status_code == 200
     paths = client.get("/openapi.json").json()["paths"]
     assert {

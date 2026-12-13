@@ -139,6 +139,15 @@ class SearchService:
             )
         return self._retrievers[name]
 
+    def load(self) -> None:
+        """Build every system that can run here, loading their models."""
+        for name in self.systems():
+            self._retriever(name)
+
+    def loaded(self) -> bool:
+        """Return whether every system that can run here is built."""
+        return all(name in self._retrievers for name in self.systems())
+
     def search(self, query: str, systems: list[str], k: int) -> dict[str, list[ResultRow]]:
         """Search the query with each named system.
 

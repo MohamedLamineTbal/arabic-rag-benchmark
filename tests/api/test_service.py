@@ -114,12 +114,11 @@ def test_search_returns_passages_with_pages_lang_flags_and_scores(
 
 
 def test_warm_up_builds_every_system_before_the_first_search(registry: ConfigRegistry) -> None:
-    encoder, scorer = FakeEncoder(), FakeScorer()
-    pool = SearchPool(registry, 2, encoder, scorer)
+    encoder = FakeEncoder()
+    pool = SearchPool(registry, 2, encoder, FakeScorer())
     assert pool.state() == "idle"
     pool.warm()
     assert pool.state() == "ready" and pool.state("test") == "ready"
-    assert scorer.calls > 0  # the reranker ran once
     before = encoder.calls
     pool.search("إجازة سنوية", None, ["dense"], 2)
     assert encoder.calls == before + 1  # only the query is encoded: passages were at warm-up
@@ -133,10 +132,45 @@ def test_warm_up_in_the_background(registry: ConfigRegistry) -> None:
     assert pool.state() == "ready"
 
 
+def test_state_is_loading_while_a_search_holds_the_models(registry: ConfigRegistry) -> None:
+    pool = _pool(registry)
+    pool.search("إجازة سنوية", None, ["bm25"], 2)  # build the cached service
+    cached = pool._services["test"]
+    with cached.lock:  # a search is running: the warm-up waits for it
+        thread = pool.warm_in_background()
+        assert pool.state() == "loading"
+    thread.join(timeout=30)
+    assert pool.state() == "ready"
+
+
 def test_failed_warm_up_is_reported_not_raised(tmp_path: Path) -> None:
     pool = _pool(ConfigRegistry(make_project(tmp_path, ingest=False)))
     pool.warm()
     assert pool.state() == "failed"
+
+
+def test_failed_warm_up_turns_ready_once_a_search_loads_the_models(served: Path) -> None:
+    passages = passages_path(load_config(served))
+    kept = passages.read_bytes()
+    passages.unlink()
+    pool = _pool(ConfigRegistry(served))
+    pool.warm()
+    assert pool.state() == "failed"
+    passages.write_bytes(kept)
+    pool.search("إجازة سنوية", None, ["bm25"], 2)
+    assert pool.state() == "failed"  # dense and rerank are still not loaded
+    pool.search("إجازة سنوية", None, pool._cached("test").service.systems(), 2)
+    assert pool.state() == "ready"
+
+
+def test_ready_turns_idle_when_the_passages_change(registry: ConfigRegistry, served: Path) -> None:
+    pool = _pool(registry)
+    pool.warm()
+    assert pool.state() == "ready"
+    passages = passages_path(load_config(served))
+    stat = passages.stat()
+    os.utime(passages, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+    assert pool.state() == "idle"  # the next search rebuilds the systems
 
 
 def test_search_errors(registry: ConfigRegistry, tmp_path: Path) -> None:

@@ -32,8 +32,9 @@ class Health(BaseModel):
     search: SearchState = Field(
         description=(
             "Whether the served config's search models are loaded: `loading` while the "
-            "start-up warm-up runs, `ready` after it, `failed` if it failed (the first "
-            "search then loads them), `idle` when no warm-up was started."
+            "start-up warm-up runs, `ready` once every system is built, `failed` if the "
+            "warm-up failed (the first search then loads them), `idle` when no warm-up "
+            "was started or the config or its passages changed since."
         )
     )
 
