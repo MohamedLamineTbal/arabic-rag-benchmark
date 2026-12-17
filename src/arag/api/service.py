@@ -22,6 +22,7 @@ import yaml
 
 from arag import datasets
 from arag.api.drafts import apply_draft, describe_detail, labels_chunking, render_yaml
+from arag.api.messages import failed_run_message
 from arag.api.schemas import (
     NAME_PATTERN,
     AskResponse,
@@ -60,7 +61,7 @@ from arag.app.logic import (
     save_question,
     suggest_qid,
 )
-from arag.config import Config, load_config
+from arag.config import Config, find_project_root, load_config
 from arag.datasets import Collection, DocumentUpload
 from arag.documents import Document
 from arag.eval.compare import compare, metric_values
@@ -576,6 +577,7 @@ class EvaluationJobs:
         ingester: writes missing passages before the run.
         """
         self.registry = registry
+        self.root = find_project_root(registry.served)
         self.runner = runner
         self.ingester = ingester
         self._jobs: dict[str, EvaluationJob] = {}
@@ -629,7 +631,8 @@ class EvaluationJobs:
             update = {"status": "succeeded", "run_id": run_dir.name}
         except Exception as exc:  # any failure is reported on the job, never lost
             logger.exception("evaluation %s failed", job_id)
-            update = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+            message = failed_run_message(exc, self.get(job_id).stage, self.root)
+            update = {"status": "failed", "error": message}
         self._set(job_id, {**update, "stage": "finished", "finished_at": now_iso()})
 
     def _set(self, job_id: str, update: dict[str, Any]) -> None:
