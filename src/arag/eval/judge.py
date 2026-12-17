@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from arag.config import JudgeConfig
 from arag.eval.qrels import Question
 from arag.generate.answer import Answer
-from arag.generate.llm import Generator, LLMRequest, cached_complete
+from arag.generate.llm import NORMAL_STOP_REASONS, Generator, LLMRequest, cached_complete
 from arag.generate.prompts import PromptFile, load_prompt
 from arag.passages import Passage
 
@@ -113,7 +113,7 @@ class Judge:
         request = LLMRequest(self.prompt.system, user, JUDGE_SCHEMA, llm.max_tokens, llm.effort)
         response, cached = cached_complete(self._generator, request, self._cache_dir)
         try:
-            if response.stop_reason not in (None, "end_turn"):
+            if response.stop_reason not in NORMAL_STOP_REASONS:
                 raise ValueError(f"stop_reason {response.stop_reason}")
             reply = _Verdict.model_validate(json.loads(response.text))
         except (ValueError, ValidationError) as exc:  # JSONDecodeError is a ValueError

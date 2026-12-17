@@ -4,6 +4,9 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Answers and the LLM judge can use open models on Groq (`provider: groq`, key from
+  `GROQ_API_KEY`); `configs/generation.yaml` now uses `openai/gpt-oss-120b` on Groq
+  (decision 023).
 - A failed Lab run says where it stopped and shows the error with paths relative
   to the project; API error replies no longer name the server's folders either.
 - The API loads the served config's search models when it starts, in the

@@ -135,10 +135,17 @@ def test_unparseable_reply_is_a_problem_not_an_abstention(text: str) -> None:
     assert problems == ["unparseable reply"]
 
 
-@pytest.mark.parametrize("stop", ["max_tokens", "refusal"])
+@pytest.mark.parametrize("stop", ["max_tokens", "refusal", "length"])
 def test_unusual_stop_reason_is_a_problem(stop: str) -> None:
     _, _, problems = parse_reply(reply("", stop_reason=stop), ["p1"])
     assert problems[0] == f"stop_reason {stop}"
+
+
+@pytest.mark.parametrize("stop", ["end_turn", "stop", None])
+def test_normal_finish_of_either_provider_is_not_a_problem(stop: str | None) -> None:
+    # Anthropic ends with end_turn, OpenAI-compatible APIs such as Groq with stop.
+    _, _, problems = parse_reply(reply('{"abstain": true, "claims": []}', stop_reason=stop), [])
+    assert problems == []
 
 
 def test_generate_answer_is_cached_and_records_provenance(tmp_path: Path) -> None:

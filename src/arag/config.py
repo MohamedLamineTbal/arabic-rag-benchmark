@@ -239,13 +239,14 @@ class EvaluationConfig(StrictModel):
 
 
 class LLMConfig(StrictModel):
-    """A language model on the Anthropic Messages API (decision 015).
+    """A language model: Claude on the Anthropic Messages API (decision 015) or an open
+    model on Groq's OpenAI-compatible API (decision 023).
 
-    There is no temperature: the current API rejects sampling parameters, so replies
-    are made repeatable by caching them on disk instead.
+    There is no temperature: replies are made repeatable by caching them on disk.
+    `effort` is sent to Anthropic only; for Groq it is recorded but not sent.
     """
 
-    provider: Literal["anthropic"]
+    provider: Literal["anthropic", "groq"]
     model: str = Field(min_length=1)
     max_tokens: int = Field(gt=0)  # reply limit, thinking included
     effort: Literal["low", "medium", "high", "xhigh", "max"]

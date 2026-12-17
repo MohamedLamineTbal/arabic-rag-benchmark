@@ -9,6 +9,17 @@ from arag.config import Config, load_config
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CONFIG = PROJECT_ROOT / "configs" / "default.yaml"
 FIXTURES = Path(__file__).parent / "fixtures"
+API_KEY_VARIABLES = ("ANTHROPIC_API_KEY", "GROQ_API_KEY")
+
+
+@pytest.fixture(autouse=True)
+def no_real_api_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hide the developer's API keys, so no test can call a real model or spend quota.
+
+    Tests that need a key set a fake one themselves.
+    """
+    for name in API_KEY_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
 
 
 def default_config_dict() -> dict[str, Any]:

@@ -14,7 +14,13 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from arag.config import LLMConfig
-from arag.generate.llm import Generator, LLMRequest, LLMResponse, cached_complete
+from arag.generate.llm import (
+    NORMAL_STOP_REASONS,
+    Generator,
+    LLMRequest,
+    LLMResponse,
+    cached_complete,
+)
 from arag.generate.prompts import PromptFile, load_prompt
 from arag.passages import Passage
 from arag.text import script_counts
@@ -152,7 +158,7 @@ def parse_reply(response: LLMResponse, context: list[str]) -> tuple[bool, list[C
         Whether it abstained, its claims, and the problems found.
     """
     problems = []
-    if response.stop_reason not in (None, "end_turn"):
+    if response.stop_reason not in NORMAL_STOP_REASONS:
         problems.append(f"stop_reason {response.stop_reason}")
     try:
         reply = _Reply.model_validate(json.loads(response.text))

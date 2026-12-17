@@ -1,6 +1,7 @@
-# Answer generation: the default retrieval experiment, plus cited answers written by Claude
-# from the top passages of two systems (decisions 015 and 016). Calls the API: needs
-# `make install-llm` and the ANTHROPIC_API_KEY environment variable; replies are cached.
+# Answer generation: the default retrieval experiment, plus cited answers written by an open model on Groq
+# from the top passages of two systems (decisions 015, 016 and 023). Calls the API: needs
+# `make install-llm` and the GROQ_API_KEY environment variable; replies are cached.
+# For Claude instead: provider: anthropic, a Claude model id, and ANTHROPIC_API_KEY.
 seed: 42
 
 paths:
@@ -111,10 +112,10 @@ evaluation:
 
 generation:
   llm:
-    provider: anthropic
-    model: claude-opus-5-5   # pinned model id; the model that served each reply is recorded
+    provider: groq           # anthropic | groq
+    model: openai/gpt-oss-120b  # pinned model id; the model that served each reply is recorded
     max_tokens: 4096         # reply limit, thinking included
-    effort: medium           # low | medium | high | xhigh | max (no temperature: see decision 015)
+    effort: medium           # sent to Anthropic only (decision 023); no temperature (decision 015)
     timeout_s: 120
     max_retries: 2
   prompt_file: prompts/answer_v1.yaml
@@ -122,8 +123,8 @@ generation:
   k: 5                            # passages given to the model
   judge:                          # LLM judge for faithfulness and correctness (decision 016)
     llm:
-      provider: anthropic
-      model: claude-opus-5-5
+      provider: groq
+      model: openai/gpt-oss-120b
       max_tokens: 2048
       effort: medium
       timeout_s: 120
