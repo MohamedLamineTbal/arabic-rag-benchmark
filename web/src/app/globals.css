@@ -147,6 +147,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .mono { font-family: var(--font-mono); font-size: 0.85em; }
 
 .error { background: var(--bad-bg); color: var(--bad); padding: 8px 12px; border-radius: 6px; }
+.job-error { white-space: pre-line; overflow-wrap: anywhere; }
 .notice { background: var(--warn-bg); color: var(--warn); padding: 8px 12px; border-radius: 6px; }
 .muted { color: var(--muted); }
 

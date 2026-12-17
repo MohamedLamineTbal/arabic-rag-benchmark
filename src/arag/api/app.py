@@ -14,6 +14,7 @@ from fastapi import FastAPI, Form, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from arag.api.messages import hide_local_paths
 from arag.api.schemas import (
     AskRequest,
     AskResponse,
@@ -77,9 +78,11 @@ ERRORS: dict[type[Exception], int] = {
 }  # subclasses included
 
 
-def _error_handler(status: int) -> Callable[[Request, Exception], JSONResponse]:
+def _error_handler(status: int, root: Path) -> Callable[[Request, Exception], JSONResponse]:
     def handle(request: Request, exc: Exception) -> JSONResponse:
         detail = exc.problems if isinstance(exc, QuestionProblemsError) else str(exc)
+        if isinstance(detail, str):
+            detail = hide_local_paths(detail, root)
         return JSONResponse(status_code=status, content={"detail": detail})
 
     return handle
@@ -270,7 +273,7 @@ def create_app(
         allow_headers=["Content-Type"],
     )
     for error, status in ERRORS.items():
-        app.add_exception_handler(error, _error_handler(status))
+        app.add_exception_handler(error, _error_handler(status, state.jobs.root))
     add_routes(app, state)
     add_dataset_routes(app, state)
     return app

@@ -4,6 +4,8 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- A failed Lab run says where it stopped and shows the error with paths relative
+  to the project; API error replies no longer name the server's folders either.
 - The API loads the served config's search models when it starts, in the
   background, so the first search no longer takes about a minute; `/health` says
   whether they are loaded and the Playground shows a notice while they load.

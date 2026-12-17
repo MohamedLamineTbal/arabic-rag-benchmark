@@ -163,7 +163,11 @@ export function JobStatusLine({ job }: { job: EvaluationJob }) {
           <span style={{ width: job.stage === "ingesting" ? "33%" : "66%" }} />
         </div>
       )}
-      {job.error && <pre className="error">{job.error}</pre>}
+      {job.error && (
+        <p className="error job-error" role="alert">
+          {job.error}
+        </p>
+      )}
     </div>
   );
 }
