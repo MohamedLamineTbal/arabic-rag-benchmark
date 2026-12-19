@@ -12,7 +12,15 @@ import {
   type SystemConfig,
 } from "@/lib/api";
 import { elapsed } from "@/lib/format";
-import { formFromDetail, needsLabelMapping, problems, toDraft, USES_EMBEDDINGS, type LabForm } from "@/lib/lab";
+import {
+  formFromDetail,
+  needsLabelMapping,
+  normalizationChanges,
+  problems,
+  toDraft,
+  USES_EMBEDDINGS,
+  type LabForm,
+} from "@/lib/lab";
 import { ErrorBox } from "./ErrorBox";
 
 const RETRIEVERS: RetrieverName[] = ["bm25", "dense", "hybrid", "rerank"];
@@ -100,11 +108,9 @@ function SystemsEditor({
                   )}
                 </td>
                 <td className="mono">
-                  {s.normalization && Object.keys(s.normalization).length
-                    ? Object.entries(s.normalization)
-                        .map(([k, v]) => `${k}=${v}`)
-                        .join(" ")
-                    : "–"}
+                  {Object.entries(normalizationChanges(s.normalization))
+                    .map(([k, v]) => `${k}=${v}`)
+                    .join(" ") || "–"}
                 </td>
                 <td>
                   <button type="button" onClick={() => update({ systems: form.systems.filter((_, j) => j !== i) })}>

@@ -186,7 +186,10 @@ export interface Chunking {
 }
 
 export type NormalizationOverride = Partial<
-  Record<"alef" | "ta_marbuta" | "alef_maqsura" | "diacritics" | "tatweel" | "digits", boolean | null>
+  Record<
+    "alef" | "ta_marbuta" | "alef_maqsura" | "diacritics" | "tatweel" | "digits" | "lam_alef" | "prefixes",
+    boolean | null
+  >
 >;
 
 export interface SystemConfig {
