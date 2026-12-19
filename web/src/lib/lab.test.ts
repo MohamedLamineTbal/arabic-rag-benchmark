@@ -1,5 +1,5 @@
 import type { ConfigDetail } from "./api";
-import { formFromDetail, needsLabelMapping, problems, toDraft } from "./lab";
+import { formFromDetail, needsLabelMapping, normalizationChanges, problems, toDraft } from "./lab";
 
 const chunking = { strategy: "sentences" as const, target_words: 300, overlap_words: 50, max_sentence_words: 400, min_article_words: 0 };
 
@@ -69,6 +69,25 @@ describe("lab form", () => {
     expect(toDraft(form, detail).systems).toEqual([
       { name: "bm25", retriever: "bm25" },
       { name: "dense", retriever: "dense", dense_model: "bge", normalization: { alef: false } },
+    ]);
+  });
+
+  it("treats null normalization fields as no change, as the API sends them", () => {
+    const unset = { alef: null, ta_marbuta: null, alef_maqsura: null, diacritics: null, tatweel: null, digits: null, lam_alef: null, prefixes: null };
+    expect(normalizationChanges(unset)).toEqual({});
+    expect(normalizationChanges({ ...unset, alef: false, lam_alef: true })).toEqual({ alef: false, lam_alef: true });
+    expect(normalizationChanges(undefined)).toEqual({});
+    const form = {
+      ...formFromDetail(detail),
+      name: "x",
+      systems: [
+        { name: "bm25", retriever: "bm25" as const, normalization: unset },
+        { name: "bm25_raw", retriever: "bm25" as const, normalization: { ...unset, diacritics: false } },
+      ],
+    };
+    expect(toDraft(form, detail).systems).toEqual([
+      { name: "bm25", retriever: "bm25" },
+      { name: "bm25_raw", retriever: "bm25", normalization: { diacritics: false } },
     ]);
   });
 });

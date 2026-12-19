@@ -1,6 +1,6 @@
 /** Experiment Lab form state: what the person chose, checked before it is sent. */
 
-import type { Chunking, ConfigDetail, ConfigDraft, RetrieverName, SystemConfig } from "./api";
+import type { Chunking, ConfigDetail, ConfigDraft, NormalizationOverride, RetrieverName, SystemConfig } from "./api";
 
 export const NAME = /^[A-Za-z0-9_-]{1,64}$/;
 export const SYSTEM_NAME = /^[a-z0-9_]+$/;
@@ -16,6 +16,11 @@ export interface LabForm {
   rerankFirstStage: "bm25" | "dense" | "hybrid" | null;
   rerankCandidates: number | null;
   labelsMinOverlap: string; // typed by the person; empty until they choose
+}
+
+/** The rules a method changes from the config's normalization; null means "as in the config". */
+export function normalizationChanges(n: NormalizationOverride | undefined): NormalizationOverride {
+  return Object.fromEntries(Object.entries(n ?? {}).filter(([, v]) => v !== null && v !== undefined));
 }
 
 /** A form that starts as an exact copy of the base config. */
@@ -85,7 +90,8 @@ export function toDraft(form: LabForm, detail: ConfigDetail): ConfigDraft {
     chunking: form.chunking,
     systems: form.systems.map((s) => {
       const out: SystemConfig = { name: s.name, retriever: s.retriever };
-      if (s.normalization && Object.keys(s.normalization).length) out.normalization = s.normalization;
+      const changes = normalizationChanges(s.normalization);
+      if (Object.keys(changes).length) out.normalization = changes;
       if (USES_EMBEDDINGS.includes(s.retriever) && s.dense_model && s.dense_model !== "default") {
         out.dense_model = s.dense_model;
       }

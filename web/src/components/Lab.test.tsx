@@ -27,7 +27,24 @@ const detail: ConfigDetail = {
   yaml: "seed: 42\n",
   chunking,
   labels: { chunking: "sentences-300-50-400", settings: chunking, min_overlap: null },
-  systems: [{ name: "bm25", retriever: "bm25" }],
+  systems: [
+    {
+      name: "bm25",
+      retriever: "bm25",
+      // as GET /configs/{name} sends it: every rule unset means "as in the config"
+      normalization: {
+        alef: null,
+        ta_marbuta: null,
+        alef_maqsura: null,
+        diacritics: null,
+        tatweel: null,
+        digits: null,
+        lam_alef: null,
+        prefixes: null,
+      },
+      dense_model: null,
+    },
+  ],
   baseline: "bm25",
   dense_models: [{ key: "default", model: "e5", revision: "a".repeat(40) }],
   rerank: null,
@@ -69,6 +86,15 @@ function backend() {
 describe("Lab", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("shows a method without normalization changes as unchanged", async () => {
+    backend();
+    render(<Lab />);
+    await screen.findByLabelText("Words per chunk");
+    const row = screen.getByRole("cell", { name: "–" }).closest("tr");
+    expect(row).toHaveTextContent("–");
+    expect(row).not.toHaveTextContent("null");
+  });
+
   it("saves a new chunking only after the person picks the label overlap, then runs it", async () => {
     const posts = backend();
     render(<Lab />);
@@ -89,6 +115,7 @@ describe("Lab", () => {
       base: "default",
       chunking: { target_words: 150 },
       labels_min_overlap: 0.5,
+      systems: [{ name: "bm25", retriever: "bm25" }],
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Run small" }));

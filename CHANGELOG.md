@@ -4,6 +4,9 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- The Lab's methods table shows "–" for a method that changes no normalization
+  rule, instead of every rule as `null`, and saved configs keep only the rules
+  that change.
 - Answers and the LLM judge can use open models on Groq (`provider: groq`, key from
   `GROQ_API_KEY`); `configs/generation.yaml` now uses `openai/gpt-oss-120b` on Groq
   (decision 023).
