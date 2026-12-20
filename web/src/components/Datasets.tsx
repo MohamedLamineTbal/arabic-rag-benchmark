@@ -12,7 +12,9 @@ import {
   type Pages,
   type Passages,
 } from "@/lib/api";
-import { filterPassages } from "@/lib/datasets";
+import { filterPassages, uploadMissing } from "@/lib/datasets";
+import { queryTerms } from "@/lib/highlight";
+import { describeChunking } from "@/lib/labels";
 import { ErrorBox } from "./ErrorBox";
 import { Flags } from "./Flags";
 import { PassageText } from "./PassageText";
@@ -34,6 +36,15 @@ const EMPTY_UPLOAD: DocumentUpload = {
   notes: "",
 };
 
+/** The mark on a required field; the text says what it means. */
+function Required() {
+  return (
+    <span className="required" title="required">
+      *<span className="sr-only"> (required)</span>
+    </span>
+  );
+}
+
 function NewCollection({ onCreated }: { onCreated: (c: Collection) => void }) {
   const [id, setId] = useState("");
   const [title, setTitle] = useState("");
@@ -52,22 +63,41 @@ function NewCollection({ onCreated }: { onCreated: (c: Collection) => void }) {
     }
   }
   return (
-    <form className="row card" onSubmit={submit} aria-label="New collection">
-      <label>
-        Collection id
-        <input aria-label="Collection id" className="mono" value={id} onChange={(e) => setId(e.target.value)} placeholder="hr_policies" />
-      </label>
-      <label>
-        Title
-        <input aria-label="Collection title" value={title} onChange={(e) => setTitle(e.target.value)} />
-      </label>
-      <label style={{ flex: 1 }}>
-        Description
-        <input value={description} onChange={(e) => setDescription(e.target.value)} />
-      </label>
-      <button type="submit" disabled={!id || !title}>
-        Create collection
-      </button>
+    <form className="card stack" onSubmit={submit} aria-label="New collection">
+      <h2 style={{ margin: 0 }}>New collection</h2>
+      <div className="row">
+        <label>
+          <span>
+            Collection id <Required />
+          </span>
+          <input
+            aria-label="Collection id"
+            className="mono"
+            required
+            value={id}
+            onChange={(e) => setId(e.target.value)}
+            placeholder="e.g. hr_policies"
+          />
+        </label>
+        <label>
+          <span>
+            Title <Required />
+          </span>
+          <input aria-label="Collection title" required value={title} onChange={(e) => setTitle(e.target.value)} />
+        </label>
+        <label style={{ flex: 1 }}>
+          Description
+          <input value={description} onChange={(e) => setDescription(e.target.value)} />
+        </label>
+        <button type="submit" disabled={!id || !title}>
+          Create collection
+        </button>
+      </div>
+      {(!id || !title) && (
+        <p className="hint" data-testid="collection-missing">
+          To create it, fill in: {[!id && "Collection id", !title && "Title"].filter(Boolean).join(", ")}.
+        </p>
+      )}
       <ErrorBox error={error} />
     </form>
   );
@@ -79,11 +109,11 @@ function UploadForm({ collectionId, onUploaded }: { collectionId: string; onUplo
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof DocumentUpload) => (e: { target: { value: string } }) => setMeta({ ...meta, [k]: e.target.value });
-  const ready = file && meta.doc_id && meta.title && meta.type && meta.publisher && meta.source && meta.license && meta.date;
+  const missing = uploadMissing(meta, file);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!file) return;
+    if (!file || missing.length > 0) return;
     setBusy(true);
     setError(null);
     try {
@@ -102,19 +132,41 @@ function UploadForm({ collectionId, onUploaded }: { collectionId: string; onUplo
   return (
     <form className="card stack" onSubmit={submit} aria-label="Upload a PDF">
       <h3>Upload a PDF</h3>
-      <p className="muted">Source, license and date are required. Uploads are stored in the collection, never in data/raw.</p>
+      <p className="muted">
+        Fields marked <Required /> are required. The file is kept in this collection; the benchmark&apos;s own documents are
+        never changed.
+      </p>
       <div className="row">
         <label>
-          PDF
-          <input aria-label="PDF file" type="file" accept="application/pdf,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          <span>
+            PDF <Required />
+          </span>
+          <input
+            aria-label="PDF file"
+            type="file"
+            required
+            accept="application/pdf,.pdf"
+            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          />
         </label>
         <label>
-          Document id
-          <input aria-label="Document id" className="mono" value={meta.doc_id} onChange={set("doc_id")} placeholder="leave_policy_ar" />
+          <span>
+            Document id <Required />
+          </span>
+          <input
+            aria-label="Document id"
+            className="mono"
+            required
+            value={meta.doc_id}
+            onChange={set("doc_id")}
+            placeholder="e.g. leave_policy_ar"
+          />
         </label>
         <label style={{ flex: 1 }}>
-          Title
-          <input aria-label="Document title" dir="auto" value={meta.title} onChange={set("title")} />
+          <span>
+            Title <Required />
+          </span>
+          <input aria-label="Document title" dir="auto" required value={meta.title} onChange={set("title")} />
         </label>
         <label>
           Language
@@ -127,24 +179,40 @@ function UploadForm({ collectionId, onUploaded }: { collectionId: string; onUplo
       </div>
       <div className="row">
         <label>
-          Type
-          <input aria-label="Document type" value={meta.type} onChange={set("type")} placeholder="policy" />
+          <span>
+            Type <Required />
+          </span>
+          <input aria-label="Document type" required value={meta.type} onChange={set("type")} placeholder="e.g. policy" />
         </label>
         <label>
-          Publisher
-          <input aria-label="Publisher" value={meta.publisher} onChange={set("publisher")} />
+          <span>
+            Publisher <Required />
+          </span>
+          <input aria-label="Publisher" required value={meta.publisher} onChange={set("publisher")} />
         </label>
         <label style={{ flex: 1 }}>
-          Source (URL or note)
-          <input aria-label="Source" value={meta.source} onChange={set("source")} />
+          <span>
+            Source (URL or note) <Required />
+          </span>
+          <input aria-label="Source" required value={meta.source} onChange={set("source")} />
         </label>
         <label>
-          License
-          <input aria-label="License" value={meta.license} onChange={set("license")} placeholder="CC-BY-4.0" />
+          <span>
+            License <Required />
+          </span>
+          <input
+            aria-label="License"
+            required
+            value={meta.license}
+            onChange={set("license")}
+            placeholder="e.g. CC-BY-4.0"
+          />
         </label>
         <label>
-          Date
-          <input aria-label="Date" type="date" value={meta.date} onChange={set("date")} />
+          <span>
+            Date <Required />
+          </span>
+          <input aria-label="Date" type="date" required value={meta.date} onChange={set("date")} />
         </label>
       </div>
       <div className="row">
@@ -156,10 +224,15 @@ function UploadForm({ collectionId, onUploaded }: { collectionId: string; onUplo
           Notes
           <input value={meta.notes ?? ""} onChange={set("notes")} />
         </label>
-        <button className="primary" type="submit" disabled={busy || !ready}>
+        <button className="primary" type="submit" disabled={busy || missing.length > 0}>
           Upload
         </button>
       </div>
+      {missing.length > 0 && (
+        <p className="hint" data-testid="upload-missing">
+          To upload, fill in: {missing.join(", ")}.
+        </p>
+      )}
       <ErrorBox error={error} />
     </form>
   );
@@ -247,7 +320,7 @@ function ChunksView({ collectionId, config }: { collectionId: string; config: st
             </span>
             <Flags flags={p.flags} />
           </div>
-          <PassageText text={p.text} display={p.display_text} lang={p.lang} />
+          <PassageText text={p.text} display={p.display_text} lang={p.lang} terms={queryTerms(filter)} collapsible />
         </article>
       ))}
     </div>
@@ -301,20 +374,25 @@ function CollectionPanel({ collectionId, configs }: { collectionId: string; conf
       </div>
       <div className="row">
         <label>
-          Settings from config (extraction, cleaning, chunking)
+          Process with the settings of config (text extraction, cleaning, chunking)
           <select aria-label="Settings config" value={config} onChange={(e) => setConfig(e.target.value)}>
             {configs.filter((c) => c.valid).map((c) => (
               <option key={c.name}>{c.name}</option>
             ))}
           </select>
         </label>
-        <span className={`badge ${detail.ingested ? "good" : "warn"}`}>
-          {detail.ingested ? "ingested" : "not ingested"} with {detail.chunking}
+        <span className={`badge ${detail.ingested ? "good" : "warn"}`} title={detail.chunking}>
+          {detail.ingested ? "processed" : "not processed yet"} into {describeChunking(detail.chunking)}
         </span>
         <button type="button" onClick={runIngest} disabled={busy || detail.documents.length === 0}>
           {busy ? "Ingesting…" : "Ingest"}
         </button>
       </div>
+      {detail.documents.length === 0 && (
+        <p className="hint" data-testid="ingest-hint">
+          Upload a PDF below; then Ingest extracts its text and cuts it into chunks.
+        </p>
+      )}
       <ErrorBox error={error} />
       {ingest && (
         <p className="badge good">

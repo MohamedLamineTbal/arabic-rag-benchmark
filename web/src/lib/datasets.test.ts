@@ -1,4 +1,5 @@
-import { filterPassages, questionBody, questionProblems, toggle } from "./datasets";
+import type { DocumentUpload } from "./api";
+import { filterPassages, questionBody, questionProblems, toggle, uploadMissing } from "./datasets";
 
 const passages = [
   { passage_id: "a-0001", text: "يحق للعامل إجازة سنوية" },
@@ -39,5 +40,28 @@ describe("questionBody", () => {
   it("toggles ticks", () => {
     expect(toggle(["a"], "b")).toEqual(["a", "b"]);
     expect(toggle(["a", "b"], "a")).toEqual(["b"]);
+  });
+});
+
+describe("uploadMissing", () => {
+  const meta: DocumentUpload = {
+    doc_id: "leave_ar",
+    title: "سياسة الإجازات",
+    lang: "ar",
+    type: "policy",
+    publisher: "HR",
+    source: "https://example.org/leave.pdf",
+    license: "CC-BY-4.0",
+    date: "2026-01-31",
+  };
+  const pdf = new File(["%PDF"], "leave.pdf", { type: "application/pdf" });
+
+  it("lists every required field still empty, in form order", () => {
+    expect(uploadMissing({ ...meta, title: "", license: "  " }, null)).toEqual(["PDF file", "Title", "License"]);
+  });
+
+  it("needs nothing more when every required field is filled", () => {
+    expect(uploadMissing(meta, pdf)).toEqual([]);
+    expect(uploadMissing({ ...meta, pair_id: "", notes: "" }, pdf)).toEqual([]);
   });
 });

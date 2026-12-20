@@ -81,6 +81,23 @@ describe("Datasets", () => {
     expect(await screen.findByText("سياسة الإجازات")).toHaveAttribute("dir", "auto");
     expect(screen.getByText("CC-BY-4.0")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Upload" })).toBeDisabled();
+    expect(screen.getByTestId("upload-missing")).toHaveTextContent(
+      "To upload, fill in: PDF file, Document id, Title, Type, Publisher, Source, License, Date.",
+    );
+    fireEvent.change(screen.getByLabelText("Document id"), { target: { value: "leave_en" } });
+    expect(screen.getByTestId("upload-missing")).not.toHaveTextContent("Document id");
+    expect(screen.getByLabelText("License")).toBeRequired();
+    expect(screen.queryByTestId("ingest-hint")).toBeNull();
+  });
+
+  it("says why a new collection cannot be created or ingested yet", async () => {
+    backend();
+    render(<Datasets />);
+    await screen.findByText("سياسة الإجازات");
+    expect(screen.getByRole("button", { name: "Create collection" })).toBeDisabled();
+    expect(screen.getByTestId("collection-missing")).toHaveTextContent("Collection id, Title");
+    fireEvent.change(screen.getByLabelText("Collection id"), { target: { value: "finance" } });
+    expect(screen.getByTestId("collection-missing")).toHaveTextContent("fill in: Title.");
   });
 
   it("shows chunks with their flags", async () => {

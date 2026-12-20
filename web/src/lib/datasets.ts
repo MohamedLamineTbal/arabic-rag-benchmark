@@ -1,6 +1,6 @@
 /** Helpers for the Datasets page: finding passages to tick and checking a question. */
 
-import type { Category, QuestionCreate, StoredPassage } from "./api";
+import type { Category, DocumentUpload, QuestionCreate, StoredPassage } from "./api";
 
 /** Passages whose text or id contains every word typed (case-insensitive). */
 export function filterPassages<P extends Pick<StoredPassage, "passage_id" | "text">>(passages: P[], typed: string): P[] {
@@ -37,4 +37,22 @@ export function questionBody(q: { qid: string; question: string; category: Categ
     relevant: q.relevant,
     notes: q.notes.trim(),
   };
+}
+
+/** The upload fields the server requires, in form order, with the names the form shows. */
+export const REQUIRED_UPLOAD: [keyof DocumentUpload, string][] = [
+  ["doc_id", "Document id"],
+  ["title", "Title"],
+  ["type", "Type"],
+  ["publisher", "Publisher"],
+  ["source", "Source"],
+  ["license", "License"],
+  ["date", "Date"],
+];
+
+/** What the upload form still needs before it can be sent, as the form names it. */
+export function uploadMissing(meta: DocumentUpload, file: File | null): string[] {
+  const missing = file ? [] : ["PDF file"];
+  for (const [key, name] of REQUIRED_UPLOAD) if (!String(meta[key] ?? "").trim()) missing.push(name);
+  return missing;
 }

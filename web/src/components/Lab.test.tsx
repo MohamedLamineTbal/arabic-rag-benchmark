@@ -102,6 +102,7 @@ describe("Lab", () => {
     fireEvent.change(size, { target: { value: "150" } });
     fireEvent.change(screen.getByLabelText("Config name"), { target: { value: "small" } });
 
+    expect(screen.getByTestId("run-saved-hint")).toHaveTextContent("save the config above first");
     const save = screen.getByRole("button", { name: "Save config" });
     expect(save).toBeDisabled();
     expect(screen.getByLabelText("Problems")).toHaveTextContent("word overlap");
@@ -110,6 +111,7 @@ describe("Lab", () => {
     expect(save).toBeEnabled();
     fireEvent.click(save);
     await screen.findByText(/Saved/);
+    expect(screen.queryByTestId("run-saved-hint")).toBeNull();
     expect(posts[0]?.body).toMatchObject({
       name: "small",
       base: "default",

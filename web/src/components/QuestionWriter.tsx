@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CATEGORIES, type Category, type Question, type QuestionCreate, type Questions, type StoredPassage } from "@/lib/api";
 import { questionBody, questionProblems, toggle } from "@/lib/datasets";
+import { queryTerms } from "@/lib/highlight";
 import { ErrorBox } from "./ErrorBox";
 import { Flags } from "./Flags";
 import { PassageText } from "./PassageText";
@@ -167,7 +168,12 @@ export function QuestionWriter({ source }: { source: QuestionSource }) {
                 )}
                 <Flags flags={p.flags} />
               </span>
-              <PassageText text={p.text} display={p.display_text} lang={p.doc_id ? p.lang : undefined} />
+              <PassageText
+                text={p.text}
+                display={p.display_text}
+                lang={p.doc_id ? p.lang : undefined}
+                terms={queryTerms(lookup || question)}
+              />
             </label>
           ))}
         </div>

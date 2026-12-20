@@ -12,6 +12,7 @@ import {
   type SystemConfig,
 } from "@/lib/api";
 import { elapsed } from "@/lib/format";
+import { describeChunking, SERVED } from "@/lib/labels";
 import {
   formFromDetail,
   needsLabelMapping,
@@ -68,7 +69,9 @@ function SystemsEditor({
               <th>Retrieval method</th>
               <th>Embedding model</th>
               <th>Normalization changes</th>
-              <th />
+              <th>
+                <span className="sr-only">Actions</span>
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -269,18 +272,19 @@ export function Lab() {
         <h2 style={{ marginTop: 0 }}>1. Configure</h2>
         <div className="row">
           <label>
-            Start from (dataset: its documents and questions)
+            Start from config (its documents and questions are kept)
             <select aria-label="Base config" value={form.base} onChange={(e) => loadBase(e.target.value)}>
               {configs.map((cfg) => (
                 <option key={cfg.name} value={cfg.name} disabled={!cfg.valid}>
                   {cfg.name}
-                  {cfg.served ? " (served)" : ""}
+                  {cfg.served ? ` (${SERVED})` : ""}
                 </option>
               ))}
             </select>
           </label>
           <span className="muted">
-            Labels written on chunking <span className="mono">{detail.labels.chunking}</span>
+            Questions were labelled on{" "}
+            <span title={detail.labels.chunking}>{describeChunking(detail.labels.chunking)}</span>
           </span>
         </div>
 
@@ -325,9 +329,10 @@ export function Lab() {
           {mapping && (
             <div className="notice stack" style={{ marginTop: 8 }}>
               <span>
-                The labels were written on <span className="mono">{detail.labels.chunking}</span>. On this chunking they
-                are mapped by word overlap (decision 009). Choose the share of the shorter text&apos;s words two passages
-                must share; there is no default.
+                The questions were labelled on{" "}
+                <span title={detail.labels.chunking}>{describeChunking(detail.labels.chunking)}</span>. With new chunks,
+                a new chunk counts as correct when it shares enough words with a labelled one. Choose that share, from 0
+                to 1, measured on the shorter of the two; there is no default.
               </span>
               <label>
                 Label overlap (0–1)
@@ -346,7 +351,10 @@ export function Lab() {
 
         {detail.rerank && (
           <fieldset>
-            <legend>Reranker ({detail.rerank.model})</legend>
+            <legend>Reranker</legend>
+            <p className="muted" style={{ margin: "0 0 8px" }}>
+              Model: <span className="mono">{detail.rerank.model}</span>
+            </p>
             <div className="row">
               <label>
                 First stage
@@ -380,7 +388,7 @@ export function Lab() {
             />
           </label>
           <label style={{ flex: 1 }}>
-            Description (saved as a comment)
+            Description (optional)
             <input value={form.description} onChange={(e) => update({ description: e.target.value })} />
           </label>
           <button className="primary" type="button" disabled={busy || found.length > 0} onClick={save}>
@@ -428,14 +436,21 @@ export function Lab() {
             Run {form.base} as it is
           </button>
         </div>
+        {!saved && (
+          <p className="hint" data-testid="run-saved-hint">
+            To run your changes, save the config above first.
+          </p>
+        )}
+        {running && <p className="hint">A run is in progress; the next one can start when it finishes.</p>}
         <p className="muted">
-          One evaluation runs at a time. Missing passages are ingested first; every run writes a new run folder.
+          Runs go one at a time. Documents not yet processed with these settings are processed first. Each run is saved
+          in its own folder and never overwritten.
         </p>
       </section>
 
       <section className="card stack" aria-label="Progress">
         <h2 style={{ marginTop: 0 }}>3. Progress</h2>
-        {jobs.length === 0 && <p className="muted">No evaluation started since the API started.</p>}
+        {jobs.length === 0 && <p className="muted">No runs started since the server started.</p>}
         {jobs.map((j) => (
           <JobStatusLine key={j.job_id} job={j} />
         ))}
