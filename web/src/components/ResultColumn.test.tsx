@@ -28,12 +28,12 @@ describe("ResultColumn", () => {
     expect(screen.getByText("reversed")).toBeInTheDocument();
   });
 
-  it("says whether the labelled evidence was retrieved", () => {
+  it("says whether the labelled passage was found", () => {
     const { rerender } = render(
       <ResultColumn system="dense" hits={dense} reference="bm25" referenceHits={bm25} relevant={["p3"]} />,
     );
     expect(screen.getByTestId("evidence")).toHaveTextContent("found at rank 2");
     rerender(<ResultColumn system="bm25" hits={bm25} reference="bm25" referenceHits={bm25} relevant={["p3"]} />);
-    expect(screen.getByTestId("evidence")).toHaveTextContent("not retrieved in the top 2");
+    expect(screen.getByTestId("evidence")).toHaveTextContent("not found in the top 2");
   });
 });

@@ -4,6 +4,11 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Usability: Playground and chunk passages start as a short preview that opens at the
+  first word of the question, with those words highlighted (Arabic spelling variants
+  included); pages fit a phone screen; required upload fields are marked and every
+  disabled button says what it still needs; example values read as examples; labels
+  use plain words ("server default", chunk sizes in words, method descriptions).
 - The Lab's methods table shows "–" for a method that changes no normalization
   rule, instead of every rule as `null`, and saved configs keep only the rules
   that change.

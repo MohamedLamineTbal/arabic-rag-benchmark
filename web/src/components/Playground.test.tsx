@@ -50,6 +50,9 @@ function stubServer(health: () => string) {
   );
 }
 
+/** The paragraph showing a passage; highlighting splits its text into several nodes. */
+const passage = (text: string) => screen.findByText((_, el) => el?.tagName === "P" && el.textContent === text);
+
 describe("Playground", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -65,7 +68,7 @@ describe("Playground", () => {
     state = "ready";
     fireEvent.change(screen.getByLabelText("Question"), { target: { value: "ما صافي الربح؟" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    expect(await screen.findByText("صافي الربح ٥٠٠")).toBeInTheDocument();
+    expect(await passage("صافي الربح ٥٠٠")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
   });
 
@@ -118,7 +121,9 @@ describe("Playground", () => {
     fireEvent.change(screen.getByLabelText("Question"), { target: { value: "ما صافي الربح؟" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
 
-    expect(await screen.findByText("صافي الربح ٥٠٠")).toHaveAttribute("dir", "rtl");
+    const text = await passage("صافي الربح ٥٠٠");
+    expect(text).toHaveAttribute("dir", "rtl");
+    expect([...text.querySelectorAll("mark")].map((m) => m.textContent)).toEqual(["صافي", "الربح"]);
     expect(screen.getByTestId("evidence")).toHaveTextContent("found at rank 1");
     const post = fetchMock.mock.calls.find((c) => c[1]?.method === "POST");
     const body = JSON.parse(String(post?.[1]?.body));
@@ -139,7 +144,7 @@ describe("Playground", () => {
     render(<Playground />);
     fireEvent.change(await screen.findByLabelText("Labelled question"), { target: { value: "q001" } });
     expect(screen.getByLabelText("Question")).toHaveValue("كم مدة الإجازة؟");
-    expect(screen.getByLabelText(/Labelled passage ids/)).toHaveValue("p1 p2");
+    expect(screen.getByLabelText(/Correct passage ids/)).toHaveValue("p1 p2");
   });
 
   it("shows the backend's error", async () => {
@@ -197,7 +202,7 @@ describe("Playground", () => {
       vi.fn(async (url: string) => new Response(JSON.stringify(url.endsWith("/configs") ? configs : { questions: [] }))),
     );
     render(<Playground />);
-    expect(await screen.findByText(/config with a generation section/)).toBeInTheDocument();
+    expect(await screen.findByText(/config with an answer model/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Write an answer" })).toBeNull();
   });
 });

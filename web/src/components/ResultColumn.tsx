@@ -21,14 +21,14 @@ function EvidenceLine({ hits, relevant }: { hits: Hit[]; relevant: string[] }) {
   if (e.firstRank === null) {
     return (
       <p className="badge bad" data-testid="evidence">
-        Labelled evidence not retrieved
+        Correct passage not found
         {hits.length === 0 ? ": no passages returned" : ` in the top ${hits.length}`}
       </p>
     );
   }
   return (
     <p className="badge good" data-testid="evidence">
-      Labelled evidence found at rank {e.firstRank} ({e.found.length} of {e.labelled} labelled passages)
+      Correct passage found at rank {e.firstRank} ({e.found.length} of {e.labelled} found)
     </p>
   );
 }
@@ -39,20 +39,22 @@ export function ResultColumn({
   reference,
   referenceHits,
   relevant,
+  terms = [],
 }: {
   system: string;
   hits: Hit[];
   reference: string;
   referenceHits: Hit[] | undefined;
   relevant: string[];
+  terms?: string[];
 }) {
   const changes = rankChanges(hits, system === reference ? undefined : referenceHits);
   const wanted = new Set(relevant);
   return (
     <section className="card" aria-label={`Results of ${system}`}>
-      <h3>
+      <h2 style={{ margin: "0 0 0.5rem", fontSize: "1rem" }}>
         {system} {system === reference && <span className="badge">reference</span>}
-      </h3>
+      </h2>
       <EvidenceLine hits={hits} relevant={relevant} />
       {hits.length === 0 && <p className="muted">No passages returned.</p>}
       {hits.map((h, i) => {
@@ -65,7 +67,7 @@ export function ResultColumn({
                 {h.score.toFixed(4)}
               </span>
               {changes[i] && <ChangeBadge change={changes[i]} reference={reference} />}
-              {isRelevant && <span className="badge good">labelled evidence</span>}
+              {isRelevant && <span className="badge good">correct passage</span>}
               <span className="badge">{h.passage.lang}</span>
               <Flags flags={h.passage.flags} />
             </div>
@@ -76,7 +78,13 @@ export function ResultColumn({
                 {h.passage.page_end !== h.passage.page_start ? `–${h.passage.page_end}` : ""}
               </span>
             </div>
-            <PassageText text={h.passage.text} display={h.passage.display_text} lang={h.passage.lang} />
+            <PassageText
+              text={h.passage.text}
+              display={h.passage.display_text}
+              lang={h.passage.lang}
+              terms={terms}
+              collapsible
+            />
           </article>
         );
       })}

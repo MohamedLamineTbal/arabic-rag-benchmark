@@ -9,6 +9,8 @@ import {
   type SearchResponse,
   type SearchState,
 } from "@/lib/api";
+import { queryTerms } from "@/lib/highlight";
+import { RETRIEVER_LABEL, SERVED } from "@/lib/labels";
 import { parseIds } from "@/lib/ranks";
 import { AnswerBox } from "./AnswerBox";
 import { ErrorBox } from "./ErrorBox";
@@ -147,6 +149,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
   }
 
   const shown = result ? Object.keys(result.results) : [];
+  const terms = useMemo(() => (result ? queryTerms(result.query) : []), [result]);
   const ref = shown.includes(reference) ? reference : (shown[0] ?? "");
 
   return (
@@ -170,8 +173,8 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
               {configs.map((c) => (
                 <option key={c.name} value={c.name} disabled={!c.valid}>
                   {c.name}
-                  {c.served ? " (served)" : ""}
-                  {!c.valid ? " (invalid)" : !c.ingested ? " (not ingested)" : ""}
+                  {c.served ? ` (${SERVED})` : ""}
+                  {!c.valid ? " (invalid)" : !c.ingested ? " (documents not processed)" : ""}
                 </option>
               ))}
             </select>
@@ -181,7 +184,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
             <input type="number" min={1} max={100} value={k} onChange={(e) => setK(Number(e.target.value))} />
           </label>
           <label>
-            Reference for rank changes
+            Compare ranks against
             <select value={reference} onChange={(e) => setReference(e.target.value)}>
               {selected.map((s) => (
                 <option key={s}>{s}</option>
@@ -201,8 +204,12 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
                     disabled={!s.available}
                     onChange={() => toggle(s.name)}
                   />
-                  <span title={s.available ? s.retriever : "needs a model library that is not installed"}>
-                    {s.name} <span className="muted">({s.retriever}{s.available ? "" : ", unavailable"})</span>
+                  <span title={s.available ? `retriever: ${s.retriever}` : "needs a model library that is not installed"}>
+                    {s.name}{" "}
+                    <span className="muted">
+                      · {RETRIEVER_LABEL[s.retriever]}
+                      {s.available ? "" : " (unavailable)"}
+                    </span>
                   </span>
                 </label>
               ))}
@@ -210,7 +217,10 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
           </fieldset>
         )}
         {config && !config.ingested && (
-          <p className="notice">This config is not ingested yet: run `uv run arag ingest -c configs/{config.name}.yaml`.</p>
+          <p className="notice">
+            The documents of this config are not processed yet. Run{" "}
+            <code>uv run arag ingest -c configs/{config.name}.yaml</code> in the project folder, then reload.
+          </p>
         )}
         {models === "loading" && config?.served && (
           <p className="notice" role="status">
@@ -226,7 +236,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
         )}
         {labelled.length > 0 && (
           <label>
-            Labelled question (fills the question and its labelled passages)
+            Or pick a benchmark question (fills in the question and its correct passages)
             <select aria-label="Labelled question" defaultValue="" onChange={(e) => pickLabelled(e.target.value)}>
               <option value="">choose…</option>
               {labelled.map((q) => (
@@ -238,12 +248,12 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
           </label>
         )}
         <label>
-          Labelled passage ids (optional): marks whether the right evidence was retrieved
+          Correct passage ids (optional): shows whether each method found them
           <input
             className="mono"
             value={relevantText}
             onChange={(e) => setRelevantText(e.target.value)}
-            placeholder="e.g. jarir_board_report_2024_ar-p012-c03"
+            placeholder="e.g. labor_regulations_ar-0053"
           />
         </label>
         <div className="row">
@@ -271,7 +281,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
             </>
           ) : (
             config && (
-              <span className="muted">Pick a config with a generation section (e.g. generation) to get a written answer.</span>
+              <span className="muted">Written answers need a config with an answer model, such as generation.</span>
             )
           )}
         </div>
@@ -289,6 +299,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
               reference={ref}
               referenceHits={result.results[ref]}
               relevant={relevant}
+              terms={terms}
             />
           ))}
         </div>
