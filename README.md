@@ -5,10 +5,34 @@ Where Arabic and bilingual enterprise retrieval breaks, and why.
 [![CI](https://github.com/MohamedLamineTbal/arabic-rag-benchmark/actions/workflows/ci.yml/badge.svg)](https://github.com/MohamedLamineTbal/arabic-rag-benchmark/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
 
-> **Status: MVP.** The full pipeline works end to end on ten real Saudi enterprise
-> documents: download, extraction with quality checks, passages, BM25 / dense /
-> hybrid retrieval, and evaluation with confidence intervals. **Benchmark numbers
-> come next**: they need the hand-written question set, which is not written yet.
+> **Status: first results are in.** The full pipeline works end to end on ten real
+> Saudi enterprise documents and 107 questions: download, extraction with quality
+> checks, passages, BM25 / dense / hybrid / reranked retrieval, and evaluation with
+> confidence intervals.
+
+## Results
+
+**Keyword search (BM25) puts a correct passage in the top 5 for 57% of answerable
+questions. Hybrid search with a reranker does it for 87%.**
+
+| Method | recall@5 [95% CI] | Difference from BM25 [95% CI] | Better than BM25? |
+|---|---|---|---|
+| BM25 | 0.461 [0.370, 0.546] | – | – |
+| Dense | 0.536 [0.441, 0.625] | +0.075 [-0.028, 0.175] | not shown |
+| Hybrid | 0.577 [0.485, 0.665] | +0.116 [0.029, 0.207] | yes |
+| Hybrid + rerank | 0.748 [0.672, 0.815] | +0.287 [0.187, 0.381] | yes |
+
+recall@5 is the share of a question's correct passages found in the top 5, averaged
+over the 97 questions that have an answer.
+
+- Reranking is slow: about 650 ms per question, against under 10 ms for the others.
+- BM25 found nothing in the top 5 when the question and the answer were in different
+  languages (0 of 24 questions).
+- Of the eight Arabic normalization rules tested one at a time, only removing tatweel
+  is shown to help BM25.
+
+This is a small first set: see [Limitations](#limitations). Full log, including what
+did not work: [docs/experiments.md](docs/experiments.md).
 
 ## Why this matters
 
@@ -55,7 +79,7 @@ flowchart LR
     F --> H[Hybrid RRF]
     G --> H
     H --> R[Cross-encoder rerank]
-    Q[questions.jsonl<br/>written by hand] -->|arag evaluate| I[results/run_id]
+    Q[questions.jsonl<br/>107 questions] -->|arag evaluate| I[results/run_id]
     F --> I
     G --> I
     H --> I
@@ -254,9 +278,10 @@ embedding models (several GB); `ARAG_CONFIG=<name>` serves another config.
 
 ## Writing the questions
 
-Questions and relevance labels are written by hand. `arag search` and `arag show`
-help find the passages that answer a question, and `arag validate-questions` checks
-the file. See [data/qrels/README.md](data/qrels/README.md).
+The first 107 questions and their labels were drafted by an AI assistant, then reviewed
+and accepted by the owner ([dataset card](docs/dataset_card.md)). To add more,
+`arag search` and `arag show` help find the passages that answer a question, and
+`arag validate-questions` checks the file. See [data/qrels/README.md](data/qrels/README.md).
 
 ## Project structure
 
@@ -265,7 +290,7 @@ configs/            experiment configs (default, normalization ablation, generat
 prompts/           versioned prompts for answer generation
 data/documents.csv  the ten source documents
 data/raw/           downloaded PDFs (not committed) and SOURCES.md
-data/qrels/         hand-written questions
+data/qrels/         questions and relevance labels
 data/collections/   uploaded document collections (not committed)
 src/arag/           ingest/, normalize/, retrievers/, eval/, generate/, app/, api/, cli.py
 web/                Next.js web platform over the API (playground, lab, datasets, reports)
@@ -289,12 +314,20 @@ experiment, including failed ones, in [docs/experiments.md](docs/experiments.md)
 
 ## Limitations
 
-- No benchmark numbers yet: the question set is not written.
+- Small question set: 107 questions, 6 to 28 per category, so intervals are wide.
+- The questions were drafted by an AI assistant from the passage text, then reviewed by
+  the owner. They may share more words with their answers than real questions do, which
+  can favour BM25.
+- 12 questions carry a `CHECK` note: their labels need a second look.
+- Cross-lingual questions search only passages in the answer's language, which is easier
+  than searching everything
+  ([decision 020](docs/decisions/020-cross-lingual-search-corpus.md)).
 - One annotator; no inter-annotator agreement yet.
 - Ten public documents; real internal documents (emails, tickets, spreadsheets) are
   not covered.
 - No Arabic stemming: BM25 misses الإجازة vs إجازة (the article prefix). An article
-  prefix rule exists but is off by default until it is measured on the questions.
+  prefix rule exists but is off by default: alone it changed recall@5 by +0.012
+  [-0.034, 0.053], no difference shown.
 - Document licenses are not verified yet ([SOURCES.md](data/raw/SOURCES.md)); the PDFs
   are downloaded from their publishers, not redistributed.
 
@@ -305,5 +338,5 @@ dataset management, a retrieval playground, answer generation with citations, an
 research reports. See [docs/roadmap.md](docs/roadmap.md) and the
 [GitHub issues](https://github.com/MohamedLamineTbal/arabic-rag-benchmark/issues).
 
-Next: the hand-written question set (#3), first results (#4) and a cross-encoder
-reranker (#6).
+Next: settle the 12 `CHECK` notes, grow the question set, measure the LLM judge against
+human labels (#14) and add documents (#23).
