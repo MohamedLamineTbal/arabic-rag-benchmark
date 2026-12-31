@@ -31,5 +31,11 @@ describe("AnswerBox", () => {
     expect(screen.getByText("no answer in the passages")).toBeInTheDocument();
     expect(screen.getByText(/did not guess/)).toBeInTheDocument();
     expect(screen.queryByRole("note")).toBeNull();
+    expect(screen.queryByText(/Searched only/)).toBeNull();
+  });
+
+  it("says when the answer was written from one language's passages", () => {
+    render(<AnswerBox result={{ ...abstained, searched_lang: "ar" }} />);
+    expect(screen.getByText(/Searched only the Arabic passages/)).toBeInTheDocument();
   });
 });

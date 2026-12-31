@@ -20,6 +20,7 @@ from arag.api.service import (
     describe_configs,
 )
 from arag.config import Config, load_config
+from arag.eval.qrels import Category
 from arag.generate.llm import GenerationError
 from arag.ingest.pipeline import passages_path
 from arag.passages import Passage, write_passages
@@ -111,6 +112,23 @@ def test_search_returns_passages_with_pages_lang_flags_and_scores(
         "display_text": corpus()[0].text,  # not flagged: shown as extracted
     }
     assert len(response.results["dense"]) == 3
+
+
+@pytest.mark.parametrize(
+    ("category", "searched"), [("ar_to_en", "en"), ("en_to_ar", "ar"), ("simple_ar", None)]
+)
+def test_search_uses_the_passages_the_benchmark_searches_for_a_category(
+    registry: ConfigRegistry, category: Category, searched: str | None
+) -> None:
+    pool = _pool(registry)
+    query, systems = "annual leave إجازة سنوية", ["bm25", "dense"]
+    response = pool.search(query, None, systems, 4, category)
+    assert response.searched_lang == searched
+    if searched is None:
+        assert response == pool.search(query, None, systems, 4)
+    else:
+        hits = [h for found in response.results.values() for h in found]
+        assert hits and {h.passage.lang for h in hits} == {searched}
 
 
 def test_warm_up_builds_every_system_before_the_first_search(registry: ConfigRegistry) -> None:
@@ -375,6 +393,18 @@ def test_ask_cites_the_passages_it_was_given(tmp_path: Path) -> None:
     assert response.answer.context == [h.passage.passage_id for h in response.passages]
     assert [h.rank for h in response.passages] == list(range(1, len(response.passages) + 1))
     assert len(fake.requests) == 1
+
+
+def test_ask_answers_a_cross_lingual_question_from_the_answers_language(tmp_path: Path) -> None:
+    pool = _ask_pool(tmp_path, FakeGenerator())
+    query = "annual leave إجازة سنوية"
+    whole = pool.ask(query, None, "dense")
+    assert whole.searched_lang is None
+    assert {h.passage.lang for h in whole.passages} == {"ar", "en"}
+    response = pool.ask(query, None, "dense", "ar_to_en")
+    assert response.searched_lang == "en"
+    assert {h.passage.lang for h in response.passages} == {"en"}
+    assert response.answer.context == [h.passage.passage_id for h in response.passages]
 
 
 def test_ask_abstention_is_returned_as_written(tmp_path: Path) -> None:

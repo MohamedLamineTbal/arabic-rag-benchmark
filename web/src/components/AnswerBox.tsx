@@ -1,4 +1,5 @@
 import type { AskResponse } from "@/lib/api";
+import { searchedNote } from "@/lib/labels";
 import { PassageText } from "./PassageText";
 
 /** The model's answer with the passages each claim cites; shown as written, never repaired. */
@@ -13,6 +14,7 @@ export function AnswerBox({ result }: { result: AskResponse }) {
         <span>from the top {passages.length} passages of {result.system}</span>
         {answer.abstained && <span className="badge warn">no answer in the passages</span>}
       </div>
+      {result.searched_lang && <p className="muted">{searchedNote(result.searched_lang)}</p>}
       {answer.abstained && answer.claims.length === 0 ? (
         <p className="muted">The model found no answer in these passages, so it did not guess.</p>
       ) : (

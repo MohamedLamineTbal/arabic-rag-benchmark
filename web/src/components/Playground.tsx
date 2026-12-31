@@ -10,7 +10,7 @@ import {
   type SearchState,
 } from "@/lib/api";
 import { queryTerms } from "@/lib/highlight";
-import { RETRIEVER_LABEL, SERVED } from "@/lib/labels";
+import { RETRIEVER_LABEL, searchedNote, SERVED } from "@/lib/labels";
 import { parseIds } from "@/lib/ranks";
 import { AnswerBox } from "./AnswerBox";
 import { ErrorBox } from "./ErrorBox";
@@ -37,6 +37,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [labelled, setLabelled] = useState<Question[]>([]);
+  const [picked, setPicked] = useState(""); // the benchmark question in the box, until it is edited
   const [answerFrom, setAnswerFrom] = useState("");
   const [answer, setAnswer] = useState<AskResponse | null>(null);
   const [answerError, setAnswerError] = useState<unknown>(null);
@@ -92,6 +93,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
   }, [configName]);
 
   function pickLabelled(qid: string) {
+    setPicked(qid);
     const q = labelled.find((x) => x.qid === qid);
     if (!q) return;
     setQuery(q.question);
@@ -100,10 +102,12 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
 
   const config = configs.find((c) => c.name === configName);
   const relevant = useMemo(() => parseIds(relevantText), [relevantText]);
+  const category = labelled.find((q) => q.qid === picked)?.category;
 
   function chooseConfig(name: string) {
     const next = configs.find((c) => c.name === name);
     setConfigName(name);
+    setPicked("");
     setResult(null);
     setAnswer(null);
     setAnswerError(null);
@@ -122,7 +126,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
     setBusy(true);
     setError(null);
     try {
-      setResult(await api.search({ query: query.trim(), config: configName, systems: selected, k }));
+      setResult(await api.search({ query: query.trim(), config: configName, systems: selected, k, category }));
       setHealthChecks((n) => n + 1); // the search may have loaded the models
     } catch (err) {
       setError(err);
@@ -139,7 +143,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
     setAnswering(true);
     setAnswerError(null);
     try {
-      setAnswer(await api.ask({ query: query.trim(), config: configName, system: answerSystem }));
+      setAnswer(await api.ask({ query: query.trim(), config: configName, system: answerSystem, category }));
     } catch (err) {
       setAnswerError(err);
       setAnswer(null);
@@ -162,7 +166,10 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
             dir="auto"
             rows={2}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPicked("");
+            }}
             placeholder="اكتب سؤالك هنا… or type a question in English"
           />
         </label>
@@ -237,7 +244,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
         {labelled.length > 0 && (
           <label>
             Or pick a benchmark question (fills in the question and its correct passages)
-            <select aria-label="Labelled question" defaultValue="" onChange={(e) => pickLabelled(e.target.value)}>
+            <select aria-label="Labelled question" value={picked} onChange={(e) => pickLabelled(e.target.value)}>
               <option value="">choose…</option>
               {labelled.map((q) => (
                 <option key={q.qid} value={q.qid}>
@@ -289,6 +296,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
       <ErrorBox error={answerError} />
       {answer && <AnswerBox result={answer} />}
       <ErrorBox error={error} />
+      {result?.searched_lang && <p className="notice">{searchedNote(result.searched_lang)}</p>}
       {result && (
         <div className="columns">
           {shown.map((system) => (

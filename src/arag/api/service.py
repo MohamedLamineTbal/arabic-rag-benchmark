@@ -65,7 +65,8 @@ from arag.config import Config, find_project_root, load_config
 from arag.datasets import Collection, DocumentUpload
 from arag.documents import Document
 from arag.eval.compare import compare, metric_values
-from arag.eval.qrels import Question, check_questions, load_questions
+from arag.eval.crosslingual import target_language
+from arag.eval.qrels import Category, Question, check_questions, load_questions
 from arag.eval.runner import evaluate
 from arag.generate.llm import Generator
 from arag.ingest.pipeline import ingest_all, passages_path
@@ -353,7 +354,12 @@ class SearchPool:
         return thread
 
     def search(
-        self, query: str, config: str | None, systems: list[str] | None, k: int | None
+        self,
+        query: str,
+        config: str | None,
+        systems: list[str] | None,
+        k: int | None,
+        category: Category | None = None,
     ) -> SearchResponse:
         """Search the query with each system of a config.
 
@@ -362,12 +368,16 @@ class SearchPool:
             config: a config name; None means the served one.
             systems: system names; None means the config's end-user system.
             k: passages per system; None means the API's default.
+            category: the question's benchmark category; a cross-lingual one searches
+                only the passages in the answer's language (decision 020).
 
         Raises:
             NotFoundError: unknown config.
             ConflictError: the config is not ingested.
-            ValueError: unknown or unavailable systems, or k above the config's top_k.
+            ValueError: unknown or unavailable systems, k above the config's top_k, or
+                no passages in the answer's language.
         """
+        lang = target_language(category) if category else None
         name = self.registry.resolve_name(config)
         cached = self._cached(name)
         service = cached.service
@@ -377,26 +387,37 @@ class SearchPool:
             raise ValueError(f"k must be at most retrieval.top_k ({top_k}) of {name!r}")
         chosen = systems if systems else [service.user_system()]
         with cached.lock:  # retrievers are built lazily and are not thread-safe
-            rows = service.search(query, chosen, wanted_k)
+            rows = service.search(query, chosen, wanted_k, lang)
         results = {
             system: [_hit(r, service.titles) for r in found] for system, found in rows.items()
         }
-        return SearchResponse(config=name, query=query, k=wanted_k, results=results)
+        return SearchResponse(
+            config=name, query=query, k=wanted_k, searched_lang=lang, results=results
+        )
 
-    def ask(self, query: str, config: str | None, system: str | None) -> AskResponse:
+    def ask(
+        self,
+        query: str,
+        config: str | None,
+        system: str | None,
+        category: Category | None = None,
+    ) -> AskResponse:
         """Answer a question from one system's passages with the config's language model.
 
         Args:
             query: the question.
             config: a config name; None means the served one.
             system: a system name; None means the config's end-user system.
+            category: the question's benchmark category, as in `search`.
 
         Raises:
             NotFoundError: unknown config.
             ConflictError: the config is not ingested or has no `generation` section.
-            ValueError: unknown or unavailable system, or a blank question.
+            ValueError: unknown or unavailable system, a blank question, or no passages
+                in the answer's language.
             GenerationError: the reply is not cached and the model cannot be called.
         """
+        lang = target_language(category) if category else None
         name = self.registry.resolve_name(config)
         cached = self._cached(name)
         service = cached.service
@@ -406,12 +427,13 @@ class SearchPool:
             raise ValueError("the question is blank")
         chosen = system or service.user_system()
         with cached.lock:
-            answer, rows = service.answer(query, chosen)
+            answer, rows = service.answer(query, chosen, lang)
         assert answer is not None  # generation is configured and the query is not blank
         return AskResponse(
             config=name,
             query=query,
             system=chosen,
+            searched_lang=lang,
             answer=answer,
             passages=[_hit(r, service.titles) for r in rows],
         )

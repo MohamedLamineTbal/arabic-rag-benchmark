@@ -9,6 +9,13 @@ export const RETRIEVER_LABEL: Record<RetrieverName, string> = {
   rerank: "reranked by a cross-encoder",
 };
 
+/** Says that only one language's passages were searched (cross-lingual questions, decision 020). */
+export function searchedNote(lang: "ar" | "en"): string {
+  const name = lang === "ar" ? "Arabic" : "English";
+  const category = lang === "ar" ? "en_to_ar" : "ar_to_en";
+  return `Searched only the ${name} passages, as the benchmark does for ${category} questions.`;
+}
+
 /** How a config is marked in pickers when the API server was started with it. */
 export const SERVED = "server default";
 
