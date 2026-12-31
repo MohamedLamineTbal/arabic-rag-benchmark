@@ -4,6 +4,9 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Experiment Lab: editing the form after saving turns off "Run" for the saved config until
+  the changes are saved under a new name. It ran the saved file before, without the last
+  edits, and nothing on the page said so.
 - Datasets: filtering passages also searches the repaired text shown on screen, so typing
   `الإجازة` finds a passage extracted as `اإلجازة`. It searched only the extracted text
   before, in the chunk list and when choosing passages for a collection question.

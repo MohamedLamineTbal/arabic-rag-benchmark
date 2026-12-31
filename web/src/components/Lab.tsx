@@ -185,7 +185,8 @@ export function Lab() {
   const [configs, setConfigs] = useState<ConfigInfo[]>([]);
   const [detail, setDetail] = useState<ConfigDetail | null>(null);
   const [form, setForm] = useState<LabForm | null>(null);
-  const [saved, setSaved] = useState<SavedConfig | null>(null);
+  const [lastSaved, setLastSaved] = useState<SavedConfig | null>(null);
+  const [savedForm, setSavedForm] = useState<LabForm | null>(null);
   const [savedYaml, setSavedYaml] = useState<string | null>(null);
   const [runName, setRunName] = useState("lab");
   const [jobs, setJobs] = useState<EvaluationJob[]>([]);
@@ -198,8 +199,6 @@ export function Lab() {
       .then((d) => {
         setDetail(d);
         setForm(formFromDetail(d));
-        setSaved(null);
-        setSavedYaml(null);
       })
       .catch(setError);
   }
@@ -233,6 +232,8 @@ export function Lab() {
   }
 
   const update = (change: Partial<LabForm>) => setForm({ ...form, ...change });
+  // Every edit makes a new form, so a saved config counts only until the next edit.
+  const saved = form === savedForm ? lastSaved : null;
   const found = problems(form, detail);
   const mapping = needsLabelMapping(form, detail);
   const c = form.chunking;
@@ -243,7 +244,9 @@ export function Lab() {
     setError(null);
     try {
       const result = await api.saveConfig(toDraft(form, detail));
-      setSaved(result);
+      setLastSaved(result);
+      setSavedForm(form);
+      setSavedYaml(null);
       setSavedYaml((await api.config(result.name)).yaml);
       setConfigs(await api.configs());
     } catch (err) {
@@ -413,7 +416,7 @@ export function Lab() {
             Saved <span className="mono">configs/{saved.name}.yaml</span> (from {saved.base}).
           </p>
         )}
-        {savedYaml && (
+        {saved && savedYaml && (
           <details>
             <summary>Show the saved file</summary>
             <pre className="mono">{savedYaml}</pre>
