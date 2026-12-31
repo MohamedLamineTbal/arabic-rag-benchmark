@@ -4,6 +4,9 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Datasets: filtering passages also searches the repaired text shown on screen, so typing
+  `الإجازة` finds a passage extracted as `اإلجازة`. It searched only the extracted text
+  before, in the chunk list and when choosing passages for a collection question.
 - Playground: picking another benchmark question clears the results and the answer on
   screen, and a new search clears the answer. Old results were judged against the new
   question's labels before, so every method could wrongly say "Correct passage not found".

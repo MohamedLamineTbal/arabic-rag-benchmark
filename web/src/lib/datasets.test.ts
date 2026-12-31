@@ -13,6 +13,13 @@ describe("filterPassages", () => {
     expect(filterPassages(passages, "b-0002")).toHaveLength(1);
     expect(filterPassages(passages, "  ")).toHaveLength(2);
   });
+
+  it("finds a repaired word by the spelling shown and by the extracted one", () => {
+    const swapped = [{ passage_id: "c-0003", text: "مدة اإلجازة", display_text: "مدة الإجازة" }];
+    expect(filterPassages(swapped, "الإجازة")).toHaveLength(1);
+    expect(filterPassages(swapped, "اإلجازة")).toHaveLength(1);
+    expect(filterPassages(swapped, "الراتب")).toHaveLength(0);
+  });
 });
 
 describe("questionProblems", () => {
