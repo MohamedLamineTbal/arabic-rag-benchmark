@@ -95,6 +95,56 @@ describe("Reports", () => {
     expect(screen.getByText("no_answer: 1")).toBeInTheDocument();
   });
 
+  describe("opening comparison", () => {
+    /** Three runs, newest first: two with two systems each, then one with a single system. */
+    function threeRuns() {
+      const systems: Record<string, string[]> = { new: ["bm25", "dense"], old: ["bm25", "dense"], single: ["bm25"] };
+      const list = Object.entries(systems).map(([run_id, names]) => ({ ...runs[0]!, run_id, systems: names }));
+      const fetchMock = vi.fn(async (url: string) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body));
+        if (url.endsWith("/runs")) return json(list);
+        if (url.includes("/compare")) return json(comparison);
+        if (url.endsWith("/failures")) return json({ run_id: "new", counts: null, failures_md: "", failures: [] });
+        if (url.includes("/queries")) return json({ run_id: "new", columns: [], rows: [] });
+        const id = url.split("/").at(-1)!;
+        const kept = Object.entries(metrics.systems ?? {}).filter(([name]) => systems[id]?.includes(name));
+        return json({ ...run, run_id: id, metrics: { ...metrics, systems: Object.fromEntries(kept) } });
+      });
+      vi.stubGlobal("fetch", fetchMock);
+    }
+
+    /** The two sides on screen, once both runs are loaded. */
+    async function sides() {
+      await screen.findByRole("table", { name: "Comparison table" });
+      return ["Run A", "System A", "Run B", "System B"].map((l) => (screen.getByLabelText(l) as HTMLSelectElement).value);
+    }
+    const choose = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+    it("compares the newest run's baseline with its next system", async () => {
+      threeRuns();
+      render(<Reports />);
+      expect(await sides()).toEqual(["new", "bm25", "new", "dense"]);
+    });
+
+    it("lets run B follow run A until the person chooses run B", async () => {
+      threeRuns();
+      render(<Reports initialA="old" />);
+      expect(await sides()).toEqual(["old", "bm25", "old", "dense"]);
+      choose("Run A", "new");
+      expect(await sides()).toEqual(["new", "bm25", "new", "dense"]);
+      choose("Run B", "old");
+      expect(await sides()).toEqual(["new", "bm25", "old", "bm25"]);
+      choose("Run A", "single");
+      expect(await sides()).toEqual(["single", "bm25", "old", "bm25"]);
+    });
+
+    it("compares a run that has one system with the newest other run", async () => {
+      threeRuns();
+      render(<Reports initialA="single" />);
+      expect(await sides()).toEqual(["single", "bm25", "new", "bm25"]);
+    });
+  });
+
   it("lists every failure by cause with the Arabic evidence right to left", async () => {
     backend(comparison);
     render(<Reports />);

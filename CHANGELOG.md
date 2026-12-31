@@ -4,6 +4,9 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Reports: the page opens with two systems of the same run, the baseline and the next one,
+  and run B follows run A until a person chooses it. It compared the baselines of the two
+  newest runs before, even when they came from different experiments.
 - Reports: the failure list starts with its groups closed, one short row per failure, and
   a row opens its passages. While no cause is confirmed it groups by the automatic hint
   and says so. All failures were open at once before, on a very long page.

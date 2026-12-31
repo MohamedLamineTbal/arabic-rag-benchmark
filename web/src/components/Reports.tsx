@@ -216,7 +216,7 @@ function Failures({ runId, report }: { runId: string; report: FailureReport | nu
 export function Reports({ initialA }: { initialA?: string }) {
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [a, setA] = useState(initialA ?? "");
-  const [b, setB] = useState("");
+  const [choiceRunB, setB] = useState("");
   const [choiceA, setSystemA] = useState("");
   const [choiceB, setSystemB] = useState("");
   const [choiceMetric, setMetric] = useState("");
@@ -224,6 +224,12 @@ export function Reports({ initialA }: { initialA?: string }) {
   const [rows, setRows] = useState<QueryRows | null>(null);
   const [failures, setFailures] = useState<FailureReport | null>(null);
   const [error, setError] = useState<unknown>(null);
+
+  // Until a person chooses run B, it is run A itself, so both systems come from one
+  // experiment; a run with a single system is compared with the newest other run.
+  const single = runs.find((r) => r.run_id === a)?.systems.length === 1;
+  const defaultRunB = single ? (runs.find((r) => r.run_id !== a)?.run_id ?? a) : a;
+  const b = choiceRunB || (runs.length > 0 ? defaultRunB : "");
   const runA = useRun(a);
   const runB = useRun(b);
   const ma = runA.run?.metrics;
@@ -244,9 +250,7 @@ export function Reports({ initialA }: { initialA?: string }) {
       .runs()
       .then((list) => {
         setRuns(list);
-        const first = list[0]?.run_id ?? "";
-        setA((cur) => cur || first);
-        setB(list[1]?.run_id ?? first);
+        setA((cur) => cur || (list[0]?.run_id ?? ""));
       })
       .catch(setError);
   }, []);
