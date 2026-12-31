@@ -92,10 +92,18 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
       .catch(() => setLabelled([]));
   }, [configName]);
 
+  /** Results and answers belong to the question they were made for: never show them with another's labels. */
+  function clearShown() {
+    setResult(null);
+    setAnswer(null);
+    setAnswerError(null);
+  }
+
   function pickLabelled(qid: string) {
     setPicked(qid);
     const q = labelled.find((x) => x.qid === qid);
     if (!q) return;
+    clearShown();
     setQuery(q.question);
     setRelevantText(q.relevant.join(" "));
   }
@@ -108,9 +116,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
     const next = configs.find((c) => c.name === name);
     setConfigName(name);
     setPicked("");
-    setResult(null);
-    setAnswer(null);
-    setAnswerError(null);
+    clearShown();
     const ready = next?.systems.filter((s) => s.available).map((s) => s.name) ?? [];
     setSelected(ready);
     setReference(next?.baseline && ready.includes(next.baseline) ? next.baseline : (ready[0] ?? ""));
@@ -125,6 +131,8 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
     if (!query.trim() || selected.length === 0) return;
     setBusy(true);
     setError(null);
+    setAnswer(null);
+    setAnswerError(null);
     try {
       setResult(await api.search({ query: query.trim(), config: configName, systems: selected, k, category }));
       setHealthChecks((n) => n + 1); // the search may have loaded the models
@@ -244,7 +252,12 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
         {labelled.length > 0 && (
           <label>
             Or pick a benchmark question (fills in the question and its correct passages)
-            <select aria-label="Labelled question" value={picked} onChange={(e) => pickLabelled(e.target.value)}>
+            <select
+              aria-label="Labelled question"
+              value={picked}
+              disabled={busy || answering}
+              onChange={(e) => pickLabelled(e.target.value)}
+            >
               <option value="">choose…</option>
               {labelled.map((q) => (
                 <option key={q.qid} value={q.qid}>

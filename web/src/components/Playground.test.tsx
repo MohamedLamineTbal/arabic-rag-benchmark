@@ -217,6 +217,70 @@ describe("Playground", () => {
     });
   });
 
+  describe("with results and an answer on screen", () => {
+    const labelled = {
+      questions: [
+        { qid: "d001", question: "ما صافي الربح؟", category: "simple_ar", relevant: ["p1"], notes: "" },
+        { qid: "d003", question: "كم مدة الإجازة؟", category: "simple_ar", relevant: ["p2"], notes: "" },
+      ],
+      problems: [],
+      category_counts: { simple_ar: 2 },
+      next_qid: "q001",
+    };
+    const answered = {
+      system: "bm25",
+      passages: [],
+      answer: { claims: [], citations: [], problems: [], abstained: true, lang: "ar", model: "m", prompt_version: "v" },
+    };
+    const picker = () => screen.findByLabelText("Labelled question");
+    const answerBox = () => screen.queryByRole("region", { name: "Answer" });
+
+    /** Pick d001, search and write an answer; `hold` keeps later searches waiting until it resolves. */
+    async function showResultsAndAnswer(hold?: Promise<void>) {
+      let searches = 0;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          if (url.endsWith("/configs")) return new Response(JSON.stringify([{ ...configs[0], generation: true }]));
+          if (url.endsWith("/questions")) return new Response(JSON.stringify(labelled));
+          if (url.endsWith("/ask")) return new Response(JSON.stringify(answered));
+          if (url.endsWith("/search") && ++searches > 1) await hold;
+          return new Response(JSON.stringify(search));
+        }),
+      );
+      render(<Playground />);
+      fireEvent.change(await picker(), { target: { value: "d001" } });
+      fireEvent.click(screen.getByRole("button", { name: "Search" }));
+      expect(await screen.findByTestId("evidence")).toHaveTextContent("found at rank 1");
+      fireEvent.click(screen.getByRole("button", { name: "Write an answer" }));
+      await waitFor(() => expect(answerBox()).toBeInTheDocument());
+    }
+
+    it("clears both when another benchmark question is picked", async () => {
+      await showResultsAndAnswer();
+      fireEvent.change(await picker(), { target: { value: "d003" } });
+      expect(screen.queryByTestId("evidence")).not.toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: "Results of bm25" })).not.toBeInTheDocument();
+      expect(answerBox()).not.toBeInTheDocument();
+    });
+
+    it("clears the answer when a new search starts, and picks no question until it ends", async () => {
+      let release = () => {};
+      await showResultsAndAnswer(new Promise<void>((resolve) => (release = resolve)));
+      fireEvent.click(screen.getByRole("button", { name: "Search" }));
+      expect(answerBox()).not.toBeInTheDocument();
+      expect(await picker()).toBeDisabled();
+      release();
+      await waitFor(async () => expect(await picker()).toBeEnabled());
+    });
+
+    it("keeps the results while the question is edited", async () => {
+      await showResultsAndAnswer();
+      fireEvent.change(screen.getByLabelText("Question"), { target: { value: "ما صافي الربح في ٢٠٢٤؟" } });
+      expect(screen.getByTestId("evidence")).toHaveTextContent("found at rank 1");
+    });
+  });
+
   it("shows the backend's error", async () => {
     vi.stubGlobal(
       "fetch",
