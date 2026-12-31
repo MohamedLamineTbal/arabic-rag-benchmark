@@ -35,3 +35,12 @@ clean `labor_regulations_ar`. `prefixes` strips 29,924 of 92,077 Arabic tokens a
 creates some collisions (التي → تي, الحق → حق, الله → له, والدة → دة). Neither
 becomes a default until per-rule deltas with paired intervals exist on the
 human-written questions; that change needs a new decision.
+
+**Limit found later (2026-12-31).** The stand-alone ال is not always a swapped لا: when
+extraction splits a word, its article stands alone (ال تعيين for التعيين, ال مؤسسي for
+المؤسسي, ال.راتب for الراتب) and the rule turns "the" into "not". In the default
+passages, the لا/إلا part of the rule changes 288 words. Read one by one in context, 18
+are wrong (6%): 15 in `hr_policy_hayat_ar` and 3 in `hr_policy_jtaos_ar`. All 38 changes
+to إلا are right. The rule is kept as it is: repairing only before ي or ت would still
+break ال تعيين and would miss correct cases such as لا الحصر, and a new rule would no
+longer match the measured `bm25_only_lam_alef` results.
