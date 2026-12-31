@@ -2,12 +2,15 @@
 
 import type { Category, DocumentUpload, QuestionCreate, StoredPassage } from "./api";
 
-/** Passages whose text or id contains every word typed (case-insensitive). */
-export function filterPassages<P extends Pick<StoredPassage, "passage_id" | "text">>(passages: P[], typed: string): P[] {
+/** Passages whose id, extracted text or shown text contains every word typed (case-insensitive). */
+export function filterPassages<P extends Pick<StoredPassage, "passage_id" | "text" | "display_text">>(
+  passages: P[],
+  typed: string,
+): P[] {
   const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return passages;
   return passages.filter((p) => {
-    const hay = `${p.passage_id} ${p.text}`.toLowerCase();
+    const hay = `${p.passage_id} ${p.text} ${p.display_text ?? ""}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   });
 }
