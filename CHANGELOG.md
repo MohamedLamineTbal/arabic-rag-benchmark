@@ -4,6 +4,9 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Datasets: adding a PDF to a processed collection shows "new documents not processed
+  yet" until the next ingest. The badge stayed "processed" before. The API's collection
+  details have a new field for this, `outdated`.
 - Experiment Lab: editing the form after saving turns off "Run" for the saved config until
   the changes are saved under a new name. It ran the saved file before, without the last
   edits, and nothing on the page said so.

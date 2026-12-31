@@ -36,6 +36,7 @@ const detail: CollectionDetail = {
   ],
   chunking: "sentences-300-50-400",
   ingested: true,
+  outdated: false,
   report_md: "# Ingestion report",
 };
 
@@ -98,6 +99,50 @@ describe("Datasets", () => {
     expect(screen.getByTestId("collection-missing")).toHaveTextContent("Collection id, Title");
     fireEvent.change(screen.getByLabelText("Collection id"), { target: { value: "finance" } });
     expect(screen.getByTestId("collection-missing")).toHaveTextContent("fill in: Title.");
+  });
+
+  it("warns after an upload that the new document is not processed, until the next ingest", async () => {
+    let outdated = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        const json = (body: unknown) => new Response(JSON.stringify(body));
+        if (init?.method === "POST") {
+          outdated = url.endsWith("/documents");
+          return json(outdated ? detail.documents[0] : { passages: 2, documents: detail.documents });
+        }
+        if (url.endsWith("/configs")) return json(configs);
+        if (url.endsWith("/collections")) return json([detail.collection]);
+        return json({ ...detail, outdated });
+      }),
+    );
+    render(<Datasets />);
+    fireEvent.click(await screen.findByRole("button", { name: "Ingest" }));
+    expect(await screen.findByText(/^Ingested 2 passages/)).toBeInTheDocument();
+    expect(screen.queryByText(/new documents not processed yet/)).not.toBeInTheDocument();
+
+    const file = new File(["%PDF-"], "leave_en.pdf", { type: "application/pdf" });
+    fireEvent.change(screen.getByLabelText("PDF file"), { target: { files: [file] } });
+    const typed = {
+      "Document id": "leave_en",
+      "Document title": "Leave",
+      "Document type": "policy",
+      Publisher: "HR",
+      Source: "https://example.org",
+      License: "CC-BY-4.0",
+      Date: "2026-01-31",
+    };
+    for (const [label, value] of Object.entries(typed)) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    expect(screen.getByRole("button", { name: "Upload" })).toBeEnabled();
+    // submitted directly: jsdom's own check of a required file input does not see a file set by a test
+    fireEvent.submit(screen.getByRole("form", { name: "Upload a PDF" }));
+    expect(await screen.findByText("new documents not processed yet: press Ingest")).toHaveClass("warn");
+    expect(screen.queryByText(/^Ingested 2 passages/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Ingest" }));
+    await waitFor(() => expect(screen.queryByText(/new documents not processed yet/)).not.toBeInTheDocument());
   });
 
   it("shows chunks with their flags", async () => {
