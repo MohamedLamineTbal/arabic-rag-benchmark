@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,8 @@ from arag.api.service import (
     read_questions,
 )
 from arag.config import load_config
+from arag.datasets import collection_config
+from arag.ingest.pipeline import passages_path
 from tests.api.helpers import make_project
 from tests.test_datasets import pdf_bytes, upload
 
@@ -60,6 +63,7 @@ def test_create_list_and_describe(service: DatasetService) -> None:
         service.create("hr", "HR", "")
     detail = service.get("hr")
     assert detail.documents == [] and not detail.ingested and detail.report_md is None
+    assert not detail.outdated
     with pytest.raises(NotFoundError):
         service.get("nope")
 
@@ -92,6 +96,19 @@ def test_ingest_and_inspect(ingested: DatasetService) -> None:
     assert len(some.passages) == 1 and some.passages[0].doc_id == "fix_ar"
     with pytest.raises(NotFoundError):
         ingested.pages("hr", "nope", None)
+
+
+def test_outdated_from_a_new_document_until_the_next_ingest(ingested: DatasetService) -> None:
+    assert not ingested.get("hr").outdated
+    # as if ingested an hour ago: file clocks can be too coarse to order two quick writes
+    path = passages_path(collection_config(ingested.served, "hr"))
+    hour_ago = path.stat().st_mtime - 3600
+    os.utime(path, (hour_ago, hour_ago))
+    ingested.upload("hr", upload("fix_en", "en"), io.BytesIO(pdf_bytes("fixture_en.pdf")))
+    detail = ingested.get("hr")
+    assert detail.ingested and detail.outdated  # the old passages stay readable
+    ingested.ingest("hr", None)
+    assert not ingested.get("hr").outdated
 
 
 def test_ingest_result_counts(service: DatasetService) -> None:

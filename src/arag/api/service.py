@@ -775,6 +775,7 @@ class DatasetService:
                 documents=datasets.collection_documents(cfg, collection_id),
                 chunking=cfg.chunking.tag(),
                 ingested=passages_path(local).is_file(),
+                outdated=datasets.is_outdated(cfg, collection_id),
                 report_md=datasets.report_text(cfg, collection_id),
             )
 

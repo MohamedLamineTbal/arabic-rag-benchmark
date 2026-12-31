@@ -265,6 +265,18 @@ def collection_passages(cfg: Config, collection_id: str) -> list[Passage]:
     return read_passages(path)
 
 
+def is_outdated(cfg: Config, collection_id: str) -> bool:
+    """Tell whether documents were added after the config's passages were written.
+
+    Compares file times, so a document without any text still counts as ingested.
+    """
+    local = collection_config(cfg, collection_id)
+    passages, documents = passages_path(local), local.paths.documents_csv
+    if not passages.is_file() or not documents.is_file():
+        return False
+    return passages.stat().st_mtime_ns < documents.stat().st_mtime_ns
+
+
 def inspect_pages(cfg: Config, collection_id: str, doc_id: str) -> list[PageView]:
     """Return a document's extracted pages with the quality flags ingestion gives them.
 

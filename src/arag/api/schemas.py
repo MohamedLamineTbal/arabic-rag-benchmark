@@ -295,6 +295,7 @@ class CollectionDetail(BaseModel):
     documents: list[Document]
     chunking: str = Field(description="The chunking of the config used to describe it.")
     ingested: bool = Field(description="Passages exist for that chunking.")
+    outdated: bool = Field(description="Documents were added after those passages were made.")
     report_md: str | None = Field(description="The last ingestion report, as written.")
 
 

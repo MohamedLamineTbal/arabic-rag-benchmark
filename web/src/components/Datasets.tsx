@@ -351,6 +351,11 @@ function CollectionPanel({ collectionId, configs }: { collectionId: string; conf
     [collectionId, config],
   );
 
+  function onUploaded() {
+    setIngest(null); // it counted the documents before this one
+    setVersion((v) => v + 1);
+  }
+
   async function runIngest() {
     setBusy(true);
     setError(null);
@@ -381,8 +386,10 @@ function CollectionPanel({ collectionId, configs }: { collectionId: string; conf
             ))}
           </select>
         </label>
-        <span className={`badge ${detail.ingested ? "good" : "warn"}`} title={detail.chunking}>
-          {detail.ingested ? "processed" : "not processed yet"} into {describeChunking(detail.chunking)}
+        <span className={`badge ${detail.ingested && !detail.outdated ? "good" : "warn"}`} title={detail.chunking}>
+          {detail.outdated
+            ? "new documents not processed yet: press Ingest"
+            : `${detail.ingested ? "processed" : "not processed yet"} into ${describeChunking(detail.chunking)}`}
         </span>
         <button type="button" onClick={runIngest} disabled={busy || detail.documents.length === 0}>
           {busy ? "Ingesting…" : "Ingest"}
@@ -437,7 +444,7 @@ function CollectionPanel({ collectionId, configs }: { collectionId: string; conf
             </table>
           </div>
           {detail.documents.length === 0 && <p className="muted">No documents yet.</p>}
-          <UploadForm collectionId={collectionId} onUploaded={() => setVersion((v) => v + 1)} />
+          <UploadForm collectionId={collectionId} onUploaded={onUploaded} />
           {detail.report_md && (
             <details>
               <summary>Last ingestion report</summary>

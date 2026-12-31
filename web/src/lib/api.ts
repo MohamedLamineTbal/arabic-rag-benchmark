@@ -289,6 +289,8 @@ export interface CollectionDetail {
   documents: DocumentInfo[];
   chunking: string;
   ingested: boolean;
+  /** Documents were added after the passages were made. */
+  outdated: boolean;
   report_md: string | null;
 }
 
