@@ -65,13 +65,18 @@ const job: EvaluationJob = {
   error: null,
 };
 
-function backend() {
+/** `hold` keeps saves waiting until it resolves. */
+function backend(hold?: Promise<void>) {
   const posts: { url: string; body: unknown }[] = [];
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
     if (init?.method === "POST") {
-      posts.push({ url, body: JSON.parse(String(init.body)) });
-      if (url.endsWith("/configs")) return json({ name: "small", base: "default", info: { ...info, name: "small" } }, 201);
+      const body = JSON.parse(String(init.body));
+      posts.push({ url, body });
+      if (url.endsWith("/configs")) {
+        await hold;
+        return json({ name: body.name, base: "default", info: { ...info, name: body.name } }, 201);
+      }
       return json(job, 202);
     }
     if (url.endsWith("/configs")) return json([info]);
@@ -123,6 +128,44 @@ describe("Lab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run small" }));
     await waitFor(() => expect(posts[1]?.body).toEqual({ config: "small", name: "lab" }));
     expect(await screen.findByTestId("job")).toHaveTextContent("ingesting");
+  });
+
+  it("runs a saved config only until the form is edited, then needs a new save", async () => {
+    const posts = backend();
+    render(<Lab />);
+    const name = await screen.findByLabelText("Config name");
+    fireEvent.change(name, { target: { value: "first" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save config" }));
+    expect(await screen.findByText("Show the saved file")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run first" })).toBeEnabled();
+
+    fireEvent.change(screen.getByLabelText("Overlap words"), { target: { value: "20" } });
+    expect(screen.getByRole("button", { name: "Run the saved config" })).toBeDisabled();
+    expect(screen.getByTestId("run-saved-hint")).toBeInTheDocument();
+    expect(screen.queryByText("Show the saved file")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run default as it is" })).toBeEnabled();
+
+    fireEvent.change(screen.getByLabelText("Label overlap"), { target: { value: "0.5" } });
+    fireEvent.change(name, { target: { value: "second" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save config" }));
+    const run = await screen.findByRole("button", { name: "Run second" });
+    await waitFor(() => expect(run).toBeEnabled());
+    fireEvent.click(run);
+    await waitFor(() => expect(posts.at(-1)?.body).toEqual({ config: "second", name: "lab" }));
+  });
+
+  it("does not offer to run a config when the form was edited while it was being saved", async () => {
+    let release = () => {};
+    backend(new Promise<void>((resolve) => (release = resolve)));
+    render(<Lab />);
+    fireEvent.change(await screen.findByLabelText("Config name"), { target: { value: "first" } });
+    const save = screen.getByRole("button", { name: "Save config" });
+    fireEvent.click(save);
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Description (optional)"), { target: { value: "changed" } });
+    release();
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(screen.getByRole("button", { name: "Run the saved config" })).toBeDisabled();
   });
 });
 
