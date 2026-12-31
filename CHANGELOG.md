@@ -4,6 +4,9 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Reports: the failure list starts with its groups closed, one short row per failure, and
+  a row opens its passages. While no cause is confirmed it groups by the automatic hint
+  and says so. All failures were open at once before, on a very long page.
 - Datasets: adding a PDF to a processed collection shows "new documents not processed
   yet" until the next ingest. The badge stayed "processed" before. The API's collection
   details have a new field for this, `outdated`.
