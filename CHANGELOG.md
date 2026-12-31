@@ -4,6 +4,9 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Playground: picking another benchmark question clears the results and the answer on
+  screen, and a new search clears the answer. Old results were judged against the new
+  question's labels before, so every method could wrongly say "Correct passage not found".
 - Playground: a cross-lingual benchmark question (`ar_to_en`, `en_to_ar`) now searches
   only the passages in the answer's language, as the benchmark does (decision 020), and
   the page says so. It searched every passage before, so whether the labelled evidence
