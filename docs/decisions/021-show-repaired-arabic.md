@@ -18,3 +18,9 @@ web shows `display_text` and keeps the extracted text behind "show the extracted
 **Consequences.** Readers see correct Arabic; retrieval, scores and failure reports are
 unchanged and still show what the extractor produced. Swaps inside a word (خالل) are
 not repaired on screen either, as in decision 013.
+
+**Limit found later (2026-12-31).** The repaired text is not always correct. Where
+extraction split a word after its article, the screen shows لا instead of ال (لا تعيين
+for التعيين): 18 of the 288 words changed to لا or إلا in the default passages, all in
+`hr_policy_hayat_ar` and `hr_policy_jtaos_ar` (details in decision 013). Readers can
+check with "show the extracted text"; retrieval and default scores are not affected.
