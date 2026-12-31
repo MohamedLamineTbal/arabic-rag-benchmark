@@ -85,7 +85,7 @@ function Overview({ runs, run, rows }: { runs: RunSummary[]; run: RunDetail | nu
 }
 
 function Failures({ runId, report }: { runId: string; report: FailureReport | null }) {
-  const [mode, setMode] = useState<CauseMode>("confirmed");
+  const [choiceMode, setMode] = useState<CauseMode | "">("");
   const [system, setSystem] = useState("");
   if (!report) return <p className="muted">Loading failures…</p>;
   const all = report.failures;
@@ -99,6 +99,9 @@ function Failures({ runId, report }: { runId: string; report: FailureReport | nu
       </div>
     );
   }
+  // While no cause is confirmed, that grouping is one group holding everything.
+  const anyConfirmed = all.some((f) => f.confirmed_cause !== "unconfirmed");
+  const mode = choiceMode || (anyConfirmed ? "confirmed" : "suggested");
   const systems = [...new Set(all.map((f) => f.system))];
   const records = system ? all.filter((f) => f.system === system) : all;
   const groups = failuresByCause(records, mode);
@@ -131,71 +134,77 @@ function Failures({ runId, report }: { runId: string; report: FailureReport | nu
       <p>
         {records.length} failures (no labelled passage in the top k); every one is listed.
       </p>
+      {groups.length > 0 && !anyConfirmed && mode === "suggested" && (
+        <p className="notice">No cause confirmed by a person yet; grouped by automatic hint.</p>
+      )}
       {groups.map(([cause, group]) => (
-        <details key={cause} open={groups.length <= 3}>
+        <details key={cause}>
           <summary>
             <strong>{cause}</strong> ({group.length})
           </summary>
           {group.map((f) => (
-            <article key={`${f.system}-${f.qid}`} className="card stack" style={{ marginTop: 8 }} aria-label={`Failure ${f.system} ${f.qid}`}>
-              <div className="hit-meta">
-                <span className="badge bad">missed</span>
-                <span className="mono">
-                  {f.system} · {f.qid}
-                </span>
-                <span className="badge">{f.category}</span>
-                <span>
-                  confirmed: {f.confirmed_cause}
-                  {f.confirmed_note ? ` (${f.confirmed_note})` : ""} · suggested: {f.suggested_cause}
-                </span>
-              </div>
-              <p dir="auto" style={{ margin: 0 }}>
-                <strong>{f.question}</strong>
-              </p>
-              {Object.entries(f.hints).length > 0 && (
-                <ul className="muted" style={{ margin: 0 }}>
-                  {Object.entries(f.hints).map(([k, v]) => (
-                    <li key={k}>
-                      {k}: <span dir="auto">{v}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="columns" style={{ marginTop: 0 }}>
-                <div>
-                  <h3>Expected</h3>
-                  {f.expected.map((p) => (
-                    <div key={p.passage_id} className="hit relevant">
-                      <div className="hit-meta">
-                        <span className="mono">{p.passage_id}</span>
-                        <span className="badge">{p.lang}</span>
-                        <span>p. {p.page_start}</span>
-                        <Flags flags={p.flags} />
-                      </div>
-                      <p className="hit-text" dir={p.lang === "ar" ? "rtl" : p.lang === "en" ? "ltr" : "auto"} lang={p.lang === "en" ? "en" : "ar"}>
-                        {p.excerpt}
-                      </p>
+            <article key={`${f.system}-${f.qid}`} className="hit" aria-label={`Failure ${f.system} ${f.qid}`}>
+              <details>
+                <summary>
+                  <span className="mono">
+                    {f.system} · {f.qid}
+                  </span>{" "}
+                  <span className="badge">{f.category}</span>{" "}
+                  <span className="muted">
+                    confirmed: {f.confirmed_cause}
+                    {f.confirmed_note ? ` (${f.confirmed_note})` : ""} · suggested: {f.suggested_cause}
+                  </span>
+                  <strong dir="auto" style={{ display: "block" }}>
+                    {f.question}
+                  </strong>
+                </summary>
+                <div className="card stack" style={{ marginTop: 8 }}>
+                  {Object.entries(f.hints).length > 0 && (
+                    <ul className="muted" style={{ margin: 0 }}>
+                      {Object.entries(f.hints).map(([k, v]) => (
+                        <li key={k}>
+                          {k}: <span dir="auto">{v}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="columns" style={{ marginTop: 0 }}>
+                    <div>
+                      <h3>Expected</h3>
+                      {f.expected.map((p) => (
+                        <div key={p.passage_id} className="hit relevant">
+                          <div className="hit-meta">
+                            <span className="mono">{p.passage_id}</span>
+                            <span className="badge">{p.lang}</span>
+                            <span>p. {p.page_start}</span>
+                            <Flags flags={p.flags} />
+                          </div>
+                          <p className="hit-text" dir={p.lang === "ar" ? "rtl" : p.lang === "en" ? "ltr" : "auto"} lang={p.lang === "en" ? "en" : "ar"}>
+                            {p.excerpt}
+                          </p>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-                <div>
-                  <h3>Retrieved instead</h3>
-                  {f.retrieved.length === 0 && <p className="muted">Nothing was retrieved.</p>}
-                  {f.retrieved.map((p) => (
-                    <div key={p.passage_id} className="hit">
-                      <div className="hit-meta">
-                        <strong>#{p.rank}</strong>
-                        <span className="mono">{p.passage_id}</span>
-                        <span className="badge">{p.lang}</span>
-                        <Flags flags={p.flags} />
-                      </div>
-                      <p className="hit-text" dir={p.lang === "ar" ? "rtl" : p.lang === "en" ? "ltr" : "auto"} lang={p.lang === "en" ? "en" : "ar"}>
-                        {p.excerpt}
-                      </p>
+                    <div>
+                      <h3>Retrieved instead</h3>
+                      {f.retrieved.length === 0 && <p className="muted">Nothing was retrieved.</p>}
+                      {f.retrieved.map((p) => (
+                        <div key={p.passage_id} className="hit">
+                          <div className="hit-meta">
+                            <strong>#{p.rank}</strong>
+                            <span className="mono">{p.passage_id}</span>
+                            <span className="badge">{p.lang}</span>
+                            <Flags flags={p.flags} />
+                          </div>
+                          <p className="hit-text" dir={p.lang === "ar" ? "rtl" : p.lang === "en" ? "ltr" : "auto"} lang={p.lang === "en" ? "en" : "ar"}>
+                            {p.excerpt}
+                          </p>
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  </div>
                 </div>
-              </div>
+              </details>
             </article>
           ))}
         </details>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import type { RunDetail, RunMetrics, RunSummary } from "@/lib/api";
 import type { FailureRecord, RunComparison } from "@/lib/reports";
@@ -65,14 +65,14 @@ const failure: FailureRecord = {
   retrieved: [{ rank: 1, passage_id: "p9", doc_id: "d", lang: "en", page_start: 1, page_end: 1, flags: [], excerpt: "Working hours" }],
 };
 
-function backend(compare: RunComparison) {
+function backend(compare: RunComparison, failures: FailureRecord[] = [failure]) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
       const json = (body: unknown) => new Response(JSON.stringify(body));
       if (url.endsWith("/runs")) return json(runs);
       if (url.includes("/compare")) return json(compare);
-      if (url.endsWith("/failures")) return json({ run_id: "r1", counts: null, failures_md: "", failures: [failure] });
+      if (url.endsWith("/failures")) return json({ run_id: "r1", counts: null, failures_md: "", failures });
       if (url.includes("/queries")) return json({ run_id: "r1", columns: [], rows: [{ qid: "t1", relevant: "p1", relevant_langs: "ar" }] });
       return json(run);
     }),
@@ -102,6 +102,49 @@ describe("Reports", () => {
     expect(screen.getByText("ثماني ساعات")).toHaveAttribute("dir", "rtl");
     fireEvent.change(screen.getByLabelText("Group failures by"), { target: { value: "suggested" } });
     expect(screen.getByText("semantics", { selector: "strong" })).toBeInTheDocument();
+  });
+
+  it("starts with every group closed and opens one failure's evidence at a time", async () => {
+    const other = { ...failure, qid: "t3", question: "How many days?" };
+    backend(comparison, [failure, other]);
+    render(<Reports />);
+    const group = await screen.findByText("semantics", { selector: "strong" });
+    expect(screen.getByText("How many hours per week?")).not.toBeVisible();
+
+    fireEvent.click(group);
+    expect(screen.getByText("How many hours per week?")).toBeVisible();
+    expect(screen.getByText("How many days?")).toBeVisible();
+    const first = screen.getByRole("article", { name: "Failure bm25 t2" });
+    const second = screen.getByRole("article", { name: "Failure bm25 t3" });
+    expect(within(first).getByText("ثماني ساعات")).not.toBeVisible();
+
+    fireEvent.click(within(first).getByText("How many hours per week?"));
+    expect(within(first).getByText("ثماني ساعات")).toBeVisible();
+    expect(within(second).getByText("ثماني ساعات")).not.toBeVisible();
+  });
+
+  it("groups by the automatic hint, and says so, only while no cause is confirmed", async () => {
+    backend(comparison);
+    render(<Reports />);
+    const note = "No cause confirmed by a person yet; grouped by automatic hint.";
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    expect(screen.getByLabelText("Group failures by")).toHaveValue("suggested");
+    fireEvent.change(screen.getByLabelText("Group failures by"), { target: { value: "confirmed" } });
+    expect(screen.getByText("unconfirmed", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    cleanup();
+
+    backend(comparison, [failure, { ...failure, qid: "t3", confirmed_cause: "chunking" }]);
+    render(<Reports />);
+    expect(await screen.findByLabelText("Group failures by")).toHaveValue("confirmed");
+    expect(screen.getByText("chunking", { selector: "strong" })).toBeInTheDocument();
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    cleanup();
+
+    backend(comparison, []);
+    render(<Reports />);
+    expect(await screen.findByText(/^0 failures/)).toBeInTheDocument();
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
   });
 
   it("says why no paired difference is shown", async () => {
