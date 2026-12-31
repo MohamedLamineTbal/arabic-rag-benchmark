@@ -88,7 +88,9 @@ make web-install && make web    # http://localhost:3000
 A Next.js app in [web/](../web/README.md) over the HTTP API. The **Retrieval
 Playground** asks one question with several methods side by side: passages with
 scores, rank changes against a reference method, extraction flags, and whether the
-labelled evidence was retrieved. With a config that has a `generation` section it
+labelled evidence was retrieved. A cross-lingual question picked from the benchmark
+searches only the passages in the answer's language, as the benchmark does; editing the
+question searches all of them again. With a config that has a `generation` section it
 also writes an answer from one method's passages, citing them, or says the passages
 do not answer (needs the API key of the config's model provider). The **Experiment
 Lab** copies a config, changes chunking, methods, embedding models and the reranker,
@@ -118,8 +120,8 @@ for them.
 |---|---|
 | `GET /health` | status, version, served config, and whether its search models are loaded (`search`: `loading`, `ready`, `failed` or `idle`) |
 | `GET /configs` | the configs next to the served one, their systems, ingested or not |
-| `POST /search` | passages per system, with text, pages, language, flags and scores |
-| `POST /ask` | a cited answer or an abstention from one system's passages, as the model wrote it; needs a `generation` section (409 without it, 503 when the reply is not cached and no key is set) |
+| `POST /search` | passages per system, with text, pages, language, flags and scores; an optional `category` of `ar_to_en` or `en_to_ar` searches only the answer's language (`searched_lang` in the reply) |
+| `POST /ask` | a cited answer or an abstention from one system's passages, as the model wrote it; takes the same `category`; needs a `generation` section (409 without it, 503 when the reply is not cached and no key is set) |
 | `GET /runs`, `/runs/{id}` | finished runs; a run's files exactly as written |
 | `GET /runs/{id}/queries`, `/runs/{id}/failures` | per-query rows, failure report (Markdown and records) |
 | `GET /compare` | paired bootstrap difference of two systems from one run or two, overall and per category |

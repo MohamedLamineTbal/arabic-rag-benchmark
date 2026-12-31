@@ -109,10 +109,10 @@ def add_routes(app: FastAPI, state: ApiState) -> None:
         return state.registry.save(body)
 
     def search(body: SearchRequest) -> SearchResponse:
-        return state.search.search(body.query, body.config, body.systems, body.k)
+        return state.search.search(body.query, body.config, body.systems, body.k, body.category)
 
     def ask(body: AskRequest) -> AskResponse:
-        return state.search.ask(body.query, body.config, body.system)
+        return state.search.ask(body.query, body.config, body.system, body.category)
 
     def runs() -> list[RunSummary]:
         return state.runs.list_all()

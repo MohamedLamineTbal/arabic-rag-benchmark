@@ -4,6 +4,11 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Playground: a cross-lingual benchmark question (`ar_to_en`, `en_to_ar`) now searches
+  only the passages in the answer's language, as the benchmark does (decision 020), and
+  the page says so. It searched every passage before, so whether the labelled evidence
+  was found often disagreed with the benchmark. `/search` and `/ask` take an optional
+  `category` and return `searched_lang`.
 - Usability: Playground and chunk passages start as a short preview that opens at the
   first word of the question, with those words highlighted (Arabic spelling variants
   included); pages fit a phone screen; required upload fields are marked and every

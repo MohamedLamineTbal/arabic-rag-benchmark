@@ -99,6 +99,15 @@ def test_search(client: TestClient) -> None:
     assert set(hits[0]["passage"]) >= {"text", "page_start", "page_end", "lang", "flags"}
 
 
+def test_search_and_ask_pass_the_category_on(tmp_path: Path) -> None:
+    served = make_project(tmp_path, generation=True)
+    app = create_app(served, FakeEncoder(), FakeScorer(), fake_runner(), FakeGenerator())
+    client = TestClient(app)
+    body = {"query": "annual leave days", "category": "ar_to_en"}
+    assert client.post("/search", json=body).json()["searched_lang"] == "en"
+    assert client.post("/ask", json=body).json()["searched_lang"] == "en"
+
+
 @pytest.mark.parametrize(
     ("body", "status"),
     [
@@ -108,6 +117,7 @@ def test_search(client: TestClient) -> None:
         ({"query": "x", "k": 100_000}, 422),
         ({"query": ""}, 422),
         ({"query": "x", "path": "/tmp"}, 422),  # unknown fields are refused
+        ({"query": "x", "category": "nope"}, 422),
     ],
 )
 def test_search_errors(client: TestClient, body: dict[str, object], status: int) -> None:

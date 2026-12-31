@@ -64,12 +64,15 @@ export interface SearchRequest {
   config?: string | null;
   systems?: string[] | null;
   k?: number | null;
+  /** The benchmark category; a cross-lingual one searches only the answer's language. */
+  category?: Category;
 }
 
 export interface SearchResponse {
   config: string;
   query: string;
   k: number;
+  searched_lang?: "ar" | "en" | null; // the only passage language searched; null when all were
   results: Record<string, Hit[]>;
 }
 
@@ -77,6 +80,7 @@ export interface AskRequest {
   query: string;
   config?: string | null;
   system?: string | null;
+  category?: Category; // as in SearchRequest
 }
 
 export interface Claim {
@@ -106,6 +110,7 @@ export interface AskResponse {
   config: string;
   query: string;
   system: string;
+  searched_lang?: "ar" | "en" | null; // as in SearchResponse
   answer: Answer;
   passages: Hit[];
 }

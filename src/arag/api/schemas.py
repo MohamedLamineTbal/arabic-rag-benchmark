@@ -15,6 +15,11 @@ from arag.generate.answer import Answer
 from arag.passages import Passage
 
 NAME_PATTERN = r"^[A-Za-z0-9_-]{1,64}$"
+CATEGORY_HELP = (
+    "The benchmark category of the question. `ar_to_en` and `en_to_ar` search only the "
+    "passages in the answer's language, as the benchmark does; default: search all."
+)
+SEARCHED_LANG_HELP = "The only passage language searched (`ar` or `en`); null when all were."
 
 SearchState = Literal["idle", "loading", "ready", "failed"]
 
@@ -69,6 +74,7 @@ class SearchRequest(Request):
         default=None, description="System names; default: the config's end-user system."
     )
     k: int | None = Field(default=None, gt=0, description="Passages per system.")
+    category: Category | None = Field(default=None, description=CATEGORY_HELP)
 
 
 class PassageOut(BaseModel):
@@ -95,6 +101,7 @@ class SearchResponse(BaseModel):
     config: str
     query: str
     k: int
+    searched_lang: str | None = Field(description=SEARCHED_LANG_HELP)
     results: dict[str, list[Hit]] = Field(description="Passages per system, best first.")
 
 
@@ -107,12 +114,14 @@ class AskRequest(Request):
         default=None,
         description="The system whose passages the model reads; default: the end-user one.",
     )
+    category: Category | None = Field(default=None, description=CATEGORY_HELP)
 
 
 class AskResponse(BaseModel):
     config: str
     query: str
     system: str
+    searched_lang: str | None = Field(description=SEARCHED_LANG_HELP)
     answer: Answer = Field(description="Claims citing passage ids, or an abstention, as written.")
     passages: list[Hit] = Field(description="The passages given to the model, best first.")
 

@@ -14,6 +14,7 @@ from arag.app.logic import (
     suggest_qid,
 )
 from arag.config import Config, load_config
+from arag.eval.crosslingual import target_corpus
 from arag.generate.llm import GenerationError
 from arag.ingest.pipeline import passages_path
 from arag.passages import write_passages
@@ -55,6 +56,27 @@ def test_search_blank_query_and_unknown_system(service: SearchService) -> None:
     assert service.search("  ", ["bm25"], 3) == {"bm25": []}
     with pytest.raises(ValueError, match="unknown"):
         service.search("x", ["nope"], 3)
+
+
+def test_search_in_one_language_ranks_like_an_index_of_that_language(
+    service: SearchService, tmp_config: Config
+) -> None:
+    query, systems = "annual leave إجازة سنوية", service.systems()
+    whole = service.search(query, systems, 4)
+    english = service.search(query, systems, 4, lang="en")
+    assert {r.passage.lang for rows in english.values() for r in rows} == {"en"}
+
+    write_passages(target_corpus(corpus(), "en"), passages_path(tmp_config))
+    only_english = SearchService(tmp_config, encoder=FakeEncoder(), scorer=FakeScorer())
+    assert english == only_english.search(query, systems, 4)
+    assert service.search(query, systems, 4) == whole  # the whole-corpus index is kept
+
+
+def test_search_in_a_language_without_passages(tmp_config: Config) -> None:
+    write_passages(target_corpus(corpus(), "ar"), passages_path(tmp_config))
+    service = SearchService(tmp_config, encoder=FakeEncoder(), scorer=FakeScorer())
+    with pytest.raises(ValueError, match="no 'en' passages"):
+        service.search("annual leave", ["bm25"], 2, lang="en")
 
 
 def test_suggest_qid(tmp_path: Path) -> None:

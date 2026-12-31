@@ -147,6 +147,76 @@ describe("Playground", () => {
     expect(screen.getByLabelText(/Correct passage ids/)).toHaveValue("p1 p2");
   });
 
+  describe("with a cross-lingual benchmark question", () => {
+    const labelled = {
+      questions: [
+        { qid: "d002", question: "كم مدة الإجازة؟", category: "ar_to_en", relevant: ["p1"], notes: "" },
+      ],
+      problems: [],
+      category_counts: { ar_to_en: 1 },
+      next_qid: "q001",
+    };
+    const twoConfigs = [{ ...configs[0], generation: true }, { ...configs[0], name: "other", served: false }];
+
+    /** A server that limits the search when it is sent the category, and records the bodies posted. */
+    function stubCrossLingual() {
+      const bodies: Record<string, unknown>[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string, init?: RequestInit) => {
+          if (url.endsWith("/configs")) return new Response(JSON.stringify(twoConfigs));
+          if (url.endsWith("/questions")) return new Response(JSON.stringify(labelled));
+          if (init?.method !== "POST") return new Response(JSON.stringify({ search: "ready" }));
+          const body = JSON.parse(String(init.body));
+          bodies.push(body);
+          if (url.endsWith("/ask")) return new Response(JSON.stringify({ detail: "no key" }), { status: 503 });
+          return new Response(JSON.stringify({ ...search, searched_lang: body.category ? "en" : null }));
+        }),
+      );
+      return bodies;
+    }
+    const pick = async () =>
+      fireEvent.change(await screen.findByLabelText("Labelled question"), { target: { value: "d002" } });
+    const runSearch = () => fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    const note = /Searched only the English passages/;
+
+    it("sends its category and says which passages were searched", async () => {
+      const bodies = stubCrossLingual();
+      render(<Playground />);
+      await pick();
+      runSearch();
+      expect(await screen.findByText(note)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Write an answer" }));
+      await screen.findByText("no key");
+      expect(bodies.map((b) => b.category)).toEqual(["ar_to_en", "ar_to_en"]);
+    });
+
+    it("searches every passage again once the question is edited, and can be picked again", async () => {
+      const bodies = stubCrossLingual();
+      render(<Playground />);
+      await pick();
+      runSearch();
+      await screen.findByText(note);
+      fireEvent.change(screen.getByLabelText("Question"), { target: { value: "سؤال آخر" } });
+      expect(screen.getByLabelText("Labelled question")).toHaveValue("");
+      runSearch();
+      await waitFor(() => expect(screen.queryByText(note)).not.toBeInTheDocument());
+      expect(bodies[1]).not.toHaveProperty("category");
+      await pick();
+      expect(screen.getByLabelText("Question")).toHaveValue("كم مدة الإجازة؟");
+    });
+
+    it("searches every passage again once the config is changed", async () => {
+      const bodies = stubCrossLingual();
+      render(<Playground />);
+      await pick();
+      fireEvent.change(screen.getByLabelText("Config"), { target: { value: "other" } });
+      runSearch();
+      await waitFor(() => expect(bodies).toHaveLength(1));
+      expect(bodies[0]).not.toHaveProperty("category");
+    });
+  });
+
   it("shows the backend's error", async () => {
     vi.stubGlobal(
       "fetch",

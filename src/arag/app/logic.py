@@ -14,6 +14,7 @@ from pathlib import Path
 
 from arag.config import Config, SystemConfig
 from arag.documents import load_documents
+from arag.eval.crosslingual import target_corpus
 from arag.eval.qrels import CATEGORIES, Question, check_questions, load_questions
 from arag.generate.answer import Answer, generate_answer, load_answer_prompt
 from arag.generate.llm import Generator, make_generator
@@ -108,7 +109,7 @@ class SearchService:
         self._encoder = encoder
         self._encoders: dict[str, Encoder] = {}
         self._scorer = scorer
-        self._retrievers: dict[str, Retriever] = {}
+        self._retrievers: dict[tuple[str, str | None], Retriever] = {}  # by system, language
         self._generator = generator
         gen = cfg.generation
         self.prompt: PromptFile | None = load_answer_prompt(gen.prompt_file) if gen else None
@@ -126,18 +127,21 @@ class SearchService:
         logger.warning("%s cannot run here; searching with %s instead", wanted, available[0])
         return available[0]
 
-    def _retriever(self, name: str) -> Retriever:
-        if name not in self._retrievers:
+    def _retriever(self, name: str, lang: str | None = None) -> Retriever:
+        if (name, lang) not in self._retrievers:
+            passages = self.passages if lang is None else target_corpus(self.passages, lang)
+            if not passages:
+                raise ValueError(f"no {lang!r} passages to search")
             system = next(s for s in self.cfg.evaluation.systems if s.name == name)
             needs_load = self._encoder is None and uses_dense(system, self.cfg)
             if needs_load and model_key(self.cfg.dense_for(system)) not in self._encoders:
                 self._encoders.update(shared_encoders([system], self.cfg))
             if self._scorer is None and uses_rerank(system):
                 self._scorer = shared_scorer([system], self.cfg)
-            self._retrievers[name] = build_retriever(
-                system, self.passages, self.cfg, self._encoder or self._encoders, self._scorer
+            self._retrievers[name, lang] = build_retriever(
+                system, passages, self.cfg, self._encoder or self._encoders, self._scorer
             )
-        return self._retrievers[name]
+        return self._retrievers[name, lang]
 
     def load(self) -> None:
         """Build every system that can run here, loading their models."""
@@ -146,18 +150,25 @@ class SearchService:
 
     def loaded(self) -> bool:
         """Return whether every system that can run here is built."""
-        return all(name in self._retrievers for name in self.systems())
+        return all((name, None) in self._retrievers for name in self.systems())
 
-    def search(self, query: str, systems: list[str], k: int) -> dict[str, list[ResultRow]]:
+    def search(
+        self, query: str, systems: list[str], k: int, lang: str | None = None
+    ) -> dict[str, list[ResultRow]]:
         """Search the query with each named system.
 
         Args:
             query: the question.
             systems: system names from `systems()`.
             k: how many passages per system.
+            lang: search only the passages in this language, as the benchmark does for
+                cross-lingual questions (decision 020); None searches all of them.
 
         Returns:
             Rows per system, best first; empty lists for an empty query.
+
+        Raises:
+            ValueError: unknown or unavailable systems, or no passages in `lang`.
         """
         unknown = sorted(set(systems) - set(self.systems()))
         if unknown:
@@ -167,17 +178,20 @@ class SearchService:
         return {
             name: [
                 ResultRow(h.rank, h.score, self.by_id[h.passage_id])
-                for h in self._retriever(name).search(query, k)
+                for h in self._retriever(name, lang).search(query, k)
             ]
             for name in systems
         }
 
-    def answer(self, query: str, system: str) -> tuple[Answer | None, list[ResultRow]]:
+    def answer(
+        self, query: str, system: str, lang: str | None = None
+    ) -> tuple[Answer | None, list[ResultRow]]:
         """Answer from the system's top passages, when the config has a generation section.
 
         Args:
             query: the question.
             system: the system whose passages are given to the model.
+            lang: answer from the passages in this language only; None uses all of them.
 
         Returns:
             The answer (None without generation or for an empty query), and the
@@ -189,7 +203,7 @@ class SearchService:
         gen = self.cfg.generation
         if gen is None or self.prompt is None or not query.strip():
             return None, []
-        rows = self.search(query, [system], gen.k)[system]
+        rows = self.search(query, [system], gen.k, lang)[system]
         if self._generator is None:
             self._generator = make_generator(gen.llm)
         answer = generate_answer(
