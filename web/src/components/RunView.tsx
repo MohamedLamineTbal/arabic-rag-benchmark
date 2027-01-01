@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, type RunDetail, type RunMetrics, type RunSummary } from "@/lib/api";
-import { fmt, fmtInterval } from "@/lib/format";
+import { fmt, fmtInterval, fmtTime } from "@/lib/format";
 import { ErrorBox } from "./ErrorBox";
+import { Markdown } from "./Markdown";
 
 /** Metric names in the order metrics.json lists them for the first system. */
 export function metricNames(metrics: RunMetrics): string[] {
@@ -67,10 +68,11 @@ export function RunView({ runId }: { runId: string }) {
   if (error) return <ErrorBox error={error} />;
   if (!run) return <p className="muted">Loading run…</p>;
   const git = (run.run.git ?? {}) as { commit?: string | null; dirty?: boolean | null };
+  const startedAt = typeof run.run.started_at === "string" ? run.run.started_at : undefined;
   return (
     <div className="stack">
       <div className="row muted">
-        <span>Started {String(run.run.started_at ?? "–")}</span>
+        <span title={startedAt}>Started {fmtTime(startedAt)}</span>
         <span className="mono">commit {git.commit?.slice(0, 10) ?? "unknown"}</span>
         {git.dirty && <span className="badge warn">uncommitted changes</span>}
         <span>Files: {run.files.join(", ")}</span>
@@ -80,10 +82,8 @@ export function RunView({ runId }: { runId: string }) {
         <Link href={`/reports?a=${encodeURIComponent(run.run_id)}`}>Compare and inspect failures in Reports</Link>
       </p>
       <details open>
-        <summary>summary.md as written</summary>
-        <pre className="card" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }} dir="auto">
-          {run.summary_md}
-        </pre>
+        <summary>summary.md</summary>
+        <Markdown text={run.summary_md} />
       </details>
       {run.config_yaml && (
         <details>
@@ -123,7 +123,7 @@ export function RunList() {
               <td>
                 <Link href={`/runs/${encodeURIComponent(r.run_id)}`}>{r.run_id}</Link>
               </td>
-              <td>{r.started_at ?? "–"}</td>
+              <td title={r.started_at ?? undefined}>{fmtTime(r.started_at)}</td>
               <td>{r.systems.join(", ")}</td>
               <td className="num">{r.n_questions ?? "–"}</td>
               <td>{r.headline_metric ?? "–"}</td>

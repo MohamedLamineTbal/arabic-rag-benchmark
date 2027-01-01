@@ -1,4 +1,4 @@
-/** Number formatting for metrics: always the interval, never a bare mean. */
+/** Formatting for metrics (always the interval, never a bare mean) and times. */
 
 import type { Interval } from "./api";
 
@@ -18,4 +18,14 @@ export function elapsed(start: string, end: string | null | undefined, now: Date
   const s = Math.max(0, Math.round(ms / 1000));
   const m = Math.floor(s / 60);
   return m > 0 ? `${m}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`;
+}
+
+/** "2026-12-11 19:41 UTC", in the zone the time was recorded in, so it matches the run id. */
+export function fmtTime(iso: string | null | undefined): string {
+  if (!iso) return "–";
+  const m = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d)[\d:.]*(Z|[+-]\d\d:\d\d)?$/.exec(iso);
+  if (!m) return iso;
+  const [, day, time, zone] = m;
+  if (!zone) return `${day} ${time}`;
+  return `${day} ${time} UTC${zone === "Z" || zone === "+00:00" ? "" : zone}`;
 }

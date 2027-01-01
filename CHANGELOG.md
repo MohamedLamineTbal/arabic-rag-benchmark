@@ -4,6 +4,8 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Web app: a run's summary and a collection's ingestion report are shown with headings, tables and
+  lists, with the original text one click away. Run start times read like "2026-12-11 19:41 UTC".
 - Web app: each page has its own browser tab title, such as "Reports · Arabic RAG Benchmark"; a run's
   page shows the run id.
 - Playground: the "Write an answer" tooltip no longer names Claude, because the config chooses the
