@@ -281,6 +281,65 @@ describe("Playground", () => {
     });
   });
 
+  describe("pressing Enter in the question", () => {
+    /** Open the page with a question typed; `hold` keeps searches waiting until it resolves. */
+    async function typeQuestion(text: string, hold?: Promise<void>) {
+      const searches: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string, init?: RequestInit) => {
+          if (url.endsWith("/configs")) return new Response(JSON.stringify(configs));
+          if (url.endsWith("/questions")) return new Response(JSON.stringify({ detail: "none" }), { status: 409 });
+          if (url.endsWith("/search")) {
+            searches.push(JSON.parse(String(init?.body)).query);
+            await hold;
+          }
+          return new Response(JSON.stringify(search));
+        }),
+      );
+      render(<Playground />);
+      await screen.findByRole("checkbox", { name: /bm25/ });
+      const question = screen.getByLabelText("Question");
+      fireEvent.change(question, { target: { value: text } });
+      return { question, searches };
+    }
+    /** Press Enter; true when the browser would also add a new line. */
+    const enter = (el: HTMLElement, more = {}) => fireEvent.keyDown(el, { key: "Enter", ...more });
+
+    it("searches, as the button does", async () => {
+      const { question, searches } = await typeQuestion("ما صافي الربح؟");
+      expect(enter(question)).toBe(false);
+      expect(await passage("صافي الربح ٥٠٠")).toBeInTheDocument();
+      expect(searches).toEqual(["ما صافي الربح؟"]);
+    });
+
+    it("leaves Shift+Enter and Enter while composing a word to the text field", async () => {
+      const { question, searches } = await typeQuestion("ما صافي الربح؟");
+      expect(enter(question, { shiftKey: true })).toBe(true);
+      expect(enter(question, { isComposing: true })).toBe(true);
+      expect(searches).toEqual([]);
+    });
+
+    it("does nothing while the Search button is off", async () => {
+      let release = () => {};
+      const { question, searches } = await typeQuestion("  ", new Promise<void>((resolve) => (release = resolve)));
+      const methods = screen.getByRole("checkbox", { name: /bm25/ });
+      expect(enter(question)).toBe(false); // empty question
+      fireEvent.change(question, { target: { value: "first" } });
+      fireEvent.click(methods);
+      enter(question); // no method selected
+      expect(searches).toEqual([]);
+
+      fireEvent.click(methods);
+      enter(question);
+      enter(question); // a search is running
+      expect(searches).toEqual(["first"]);
+      release();
+      await waitFor(() => expect(screen.getByRole("button", { name: "Search" })).toBeEnabled());
+      expect(searches).toEqual(["first"]);
+    });
+  });
+
   it("shows the backend's error", async () => {
     vi.stubGlobal(
       "fetch",
