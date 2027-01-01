@@ -28,6 +28,8 @@ call a backend directly instead.
 
 The playground lists a config's labelled questions to pick from, and reads `?q=`, `?relevant=` (passage ids) and `?config=` from the URL.
 
+Reports keeps a person's choices in the URL: `?a=` and `?b=` (run ids), `?system_a=`, `?system_b=`, `?metric=`, `?failure_system=` and `?group_by=` (`confirmed` or `suggested`). Only run A is written before a choice is made; the rest follow the defaults.
+
 ## Checks
 
 ```bash

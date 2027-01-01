@@ -4,6 +4,9 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Reports: the page's address keeps the runs, systems, metric and failure filters a person chose, so
+  a reload or a shared link opens the same comparison. When the address names a system or metric the
+  run does not have, the page says what it shows instead.
 - Web app on a phone: the menu shows all five pages, the Reports charts keep readable text, each
   run on the Runs page is a block instead of a wide row, and score tables keep their first column
   in place while the others scroll. Wider screens look the same as before.

@@ -1,8 +1,27 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { vi } from "vitest";
 import type { RunDetail, RunMetrics, RunSummary } from "@/lib/api";
 import type { FailureRecord, RunComparison } from "@/lib/reports";
 import { Reports } from "./Reports";
+
+// As in Next.js: useSearchParams follows history.replaceState.
+vi.mock("next/navigation", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const listeners = new Set<() => void>();
+  const replace = window.history.replaceState.bind(window.history);
+  window.history.replaceState = (...args) => {
+    replace(...args);
+    listeners.forEach((listener) => listener());
+  };
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  return { useSearchParams: () => new URLSearchParams(useSyncExternalStore(subscribe, () => window.location.search)) };
+});
+
+const open = (search: string) => window.history.replaceState(null, "", `/reports${search}`);
+const address = () => Object.fromEntries(new URLSearchParams(window.location.search));
 
 const iv = (mean: number, low: number, high: number, n: number) => ({ mean, low, high, n });
 
@@ -15,12 +34,12 @@ const metrics: RunMetrics = {
   category_counts: { simple_ar: 2, en_to_ar: 1, no_answer: 1 },
   systems: {
     bm25: {
-      overall: { "recall@5": iv(0.667, 0, 1, 3) },
+      overall: { "recall@5": iv(0.667, 0, 1, 3), "mrr@10": iv(0.5, 0, 1, 3) },
       per_category: { simple_ar: { "recall@5": iv(1, 1, 1, 2) }, en_to_ar: { "recall@5": iv(0, 0, 0, 1) } },
       latency_ms: { mean: 1, p95: 1 },
     },
     dense: {
-      overall: { "recall@5": iv(1, 1, 1, 3) },
+      overall: { "recall@5": iv(1, 1, 1, 3), "mrr@10": iv(1, 1, 1, 3) },
       per_category: { simple_ar: { "recall@5": iv(1, 1, 1, 2) }, en_to_ar: { "recall@5": iv(1, 1, 1, 1) } },
       latency_ms: { mean: 5, p95: 6 },
     },
@@ -80,6 +99,7 @@ function backend(compare: RunComparison, failures: FailureRecord[] = [failure]) 
 }
 
 describe("Reports", () => {
+  beforeEach(() => open(""));
   afterEach(() => vi.unstubAllGlobals());
 
   it("compares per category with intervals and only calls a winner when the interval excludes zero", async () => {
@@ -97,14 +117,14 @@ describe("Reports", () => {
 
   describe("opening comparison", () => {
     /** Three runs, newest first: two with two systems each, then one with a single system. */
-    function threeRuns() {
+    function threeRuns(failures: FailureRecord[] = []) {
       const systems: Record<string, string[]> = { new: ["bm25", "dense"], old: ["bm25", "dense"], single: ["bm25"] };
       const list = Object.entries(systems).map(([run_id, names]) => ({ ...runs[0]!, run_id, systems: names }));
       const fetchMock = vi.fn(async (url: string) => {
         const json = (body: unknown) => new Response(JSON.stringify(body));
         if (url.endsWith("/runs")) return json(list);
         if (url.includes("/compare")) return json(comparison);
-        if (url.endsWith("/failures")) return json({ run_id: "new", counts: null, failures_md: "", failures: [] });
+        if (url.endsWith("/failures")) return json({ run_id: url.split("/").at(-2), counts: null, failures_md: "", failures });
         if (url.includes("/queries")) return json({ run_id: "new", columns: [], rows: [] });
         const id = url.split("/").at(-1)!;
         const kept = Object.entries(metrics.systems ?? {}).filter(([name]) => systems[id]?.includes(name));
@@ -128,7 +148,8 @@ describe("Reports", () => {
 
     it("lets run B follow run A until the person chooses run B", async () => {
       threeRuns();
-      render(<Reports initialA="old" />);
+      open("?a=old");
+      render(<Reports />);
       expect(await sides()).toEqual(["old", "bm25", "old", "dense"]);
       choose("Run A", "new");
       expect(await sides()).toEqual(["new", "bm25", "new", "dense"]);
@@ -140,8 +161,90 @@ describe("Reports", () => {
 
     it("compares a run that has one system with the newest other run", async () => {
       threeRuns();
-      render(<Reports initialA="single" />);
+      open("?a=single");
+      render(<Reports />);
       expect(await sides()).toEqual(["single", "bm25", "new", "bm25"]);
+    });
+
+    const other: FailureRecord = { ...failure, system: "dense", qid: "t3", confirmed_cause: "chunking" };
+
+    it("restores every choice from the address", async () => {
+      threeRuns([failure, other]);
+      open("?a=old&system_a=dense&b=new&system_b=bm25&metric=mrr@10&failure_system=dense&group_by=suggested");
+      render(<Reports />);
+      expect(await sides()).toEqual(["old", "dense", "new", "bm25"]);
+      expect(screen.getByLabelText("Metric")).toHaveValue("mrr@10");
+      expect(screen.getByLabelText("Failure system")).toHaveValue("dense");
+      expect(screen.getByLabelText("Group failures by")).toHaveValue("suggested");
+      expect(screen.getByText(/^1 failures/)).toBeInTheDocument();
+      expect(screen.queryByText(/showing .* instead/)).not.toBeInTheDocument();
+    });
+
+    it("writes run A at once and every other choice when it is made, in one history entry", async () => {
+      threeRuns([failure, other]);
+      const entries = window.history.length;
+      render(<Reports />);
+      await sides();
+      expect(address()).toEqual({ a: "new" });
+      choose("System A", "dense");
+      choose("Run B", "old");
+      await sides();
+      choose("System B", "dense");
+      choose("Metric", "mrr@10");
+      choose("Failure system", "bm25");
+      choose("Group failures by", "suggested");
+      const all = { a: "new", system_a: "dense", b: "old", system_b: "dense", metric: "mrr@10", failure_system: "bm25", group_by: "suggested" };
+      expect(address()).toEqual(all);
+      choose("Failure system", "");
+      expect(address()).toEqual({ ...all, failure_system: undefined });
+      expect(window.history.length).toBe(entries);
+    });
+
+    it("forgets a system that the newly chosen run does not have", async () => {
+      threeRuns();
+      open("?a=old&system_a=dense&b=new&system_b=dense&failure_system=dense");
+      render(<Reports />);
+      await sides();
+      choose("Run A", "single");
+      expect(await sides()).toEqual(["single", "bm25", "new", "dense"]);
+      expect(address()).toEqual({ a: "single", b: "new", system_b: "dense" });
+      expect(screen.queryByText(/showing .* instead/)).not.toBeInTheDocument();
+    });
+
+    it("goes back to the opening comparison when the menu opens the page again", async () => {
+      threeRuns();
+      open("?a=old&system_b=bm25");
+      render(<Reports />);
+      await sides();
+      open("");
+      await waitFor(() => expect(address()).toEqual({ a: "new" }));
+      expect(await sides()).toEqual(["new", "bm25", "new", "dense"]);
+    });
+
+    it("says what it shows when the address names something the run does not have", async () => {
+      threeRuns([failure]);
+      open("?a=old&system_a=gone_a&system_b=gone_b&metric=recall@99&failure_system=gone_f");
+      render(<Reports />);
+      expect(await sides()).toEqual(["old", "bm25", "old", "dense"]);
+      expect(screen.getByText("System A: run old has no gone_a; showing bm25 instead.")).toBeInTheDocument();
+      expect(screen.getByText("System B: run old has no gone_b; showing dense instead.")).toBeInTheDocument();
+      expect(screen.getByText("Metric: run old has no recall@99; showing recall@5 instead.")).toBeInTheDocument();
+      expect(screen.getByText("No failures from gone_f in this run; showing all systems instead.")).toBeInTheDocument();
+      expect(screen.getByText(/^1 failures/)).toBeInTheDocument();
+    });
+
+    it("names a run that does not exist instead of showing another one as chosen", async () => {
+      threeRuns();
+      const known = globalThis.fetch;
+      vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+        url.includes("/runs/deleted") ? new Response(JSON.stringify({ detail: "no run 'deleted'" }), { status: 404 }) : known(url)));
+      open("?a=deleted");
+      render(<Reports />);
+      expect(await screen.findByLabelText("Run A")).toHaveValue("deleted");
+      expect(await screen.findByText(/no run 'deleted'/)).toBeInTheDocument();
+      choose("Run A", "old");
+      expect(await sides()).toEqual(["old", "bm25", "old", "dense"]);
+      await waitFor(() => expect(screen.queryByText(/no run 'deleted'/)).not.toBeInTheDocument());
     });
   });
 
