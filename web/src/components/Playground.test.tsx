@@ -379,7 +379,9 @@ describe("Playground", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(<Playground />);
     fireEvent.change(await screen.findByLabelText("Question"), { target: { value: "ما صافي الربح؟" } });
-    fireEvent.click(await screen.findByRole("button", { name: "Write an answer" }));
+    const write = await screen.findByRole("button", { name: "Write an answer" });
+    expect(write).toHaveAttribute("title", expect.stringContaining("The config's answer model writes")); // names no provider
+    fireEvent.click(write);
 
     const box = await screen.findByRole("region", { name: "Answer" });
     expect(box).toHaveTextContent("صافي الربح ٥٠٠");

@@ -4,6 +4,8 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Playground: the "Write an answer" tooltip no longer names Claude, because the config chooses the
+  answer model.
 - Playground: Enter in the question starts the search; Shift+Enter adds a new line.
 - Experiment Lab: choosing another base config asks before discarding unsaved changes. It
   replaced the form at once before.

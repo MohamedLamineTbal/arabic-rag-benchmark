@@ -304,7 +304,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
                 type="button"
                 onClick={writeAnswer}
                 disabled={answering || !query.trim() || !answerSystem}
-                title="Claude writes an answer from this method's top passages, citing them"
+                title="The config's answer model writes an answer from this method's top passages, citing them"
               >
                 {answering ? "Writing…" : "Write an answer"}
               </button>
