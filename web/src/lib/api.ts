@@ -123,6 +123,7 @@ export interface RunSummary {
   dirty: boolean | null;
   n_questions: number | null;
   headline_metric: string | null;
+  headline_scores: Record<string, Interval | null>;
   baseline: string | null;
   systems: string[];
 }

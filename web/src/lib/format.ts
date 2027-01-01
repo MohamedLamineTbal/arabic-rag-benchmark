@@ -7,7 +7,7 @@ export function fmt(value: number | null | undefined, digits = 3): string {
 }
 
 /** "0.512 [0.401, 0.623]": mean with its confidence interval. */
-export function fmtInterval(i: Interval | undefined, digits = 3): string {
+export function fmtInterval(i: Interval | null | undefined, digits = 3): string {
   if (!i) return "–";
   return `${fmt(i.mean, digits)} [${fmt(i.low, digits)}, ${fmt(i.high, digits)}]`;
 }
