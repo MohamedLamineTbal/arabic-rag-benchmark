@@ -4,6 +4,9 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Web app on a phone: the menu shows all five pages, the Reports charts keep readable text, each
+  run on the Runs page is a block instead of a wide row, and score tables keep their first column
+  in place while the others scroll. Wider screens look the same as before.
 - Runs page: every method's main score is listed with its interval, in the run's own order, with the
   baseline marked. It showed only the metric's name before. `GET /runs` has a new field for this,
   `headline_scores`.

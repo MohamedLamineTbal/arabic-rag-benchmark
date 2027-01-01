@@ -210,8 +210,26 @@ td.num { white-space: nowrap; }
   .shell { padding: 16px 12px 40px; }
   .topbar { gap: 0.5rem; padding: 10px 12px; }
   .topbar .brand { flex: 1; margin: 0; }
-  .topbar nav { order: 3; flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; }
-  .topbar nav a { white-space: nowrap; }
+  .topbar nav { order: 3; flex: 1 1 100%; }
   .row > label { flex: 1 1 100%; }
   .row > label input:not([type="checkbox"]):not([type="radio"]), .row > label select { width: 100%; }
+
+  /* Each row becomes a block; a cell names its column where the value alone would not say it. */
+  .stacked, .stacked tbody, .stacked tr, .stacked td { display: block; }
+  .stacked thead { display: none; }
+  .stacked tr { border-bottom: 1px solid var(--border); padding: 8px 0; }
+  .stacked td { border: none; padding: 2px 0; text-align: start; }
+  .stacked td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); font-family: var(--font-ui); }
+  .stacked .scores { grid-template-columns: 1fr; }
+
+  /* The first column says whose values these are, so it stays while the others scroll. */
+  .pinned th:first-child, .pinned td:first-child {
+    position: sticky; left: 0; z-index: 1; width: 8.5rem; min-width: 8.5rem; max-width: 8.5rem;
+    white-space: normal; overflow-wrap: anywhere;
+  }
+  .pinned td:first-child { background: var(--surface); }
+  /* A line where the other columns slide under, so "0.206" cut to "206" does not read as a score. */
+  .pinned th:first-child::after, .pinned td:first-child::after {
+    content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 2px; background: var(--muted);
+  }
 }

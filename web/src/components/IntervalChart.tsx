@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import type { Interval } from "@/lib/api";
 import { fmtInterval } from "@/lib/format";
 import type { Difference } from "@/lib/reports";
@@ -6,11 +7,27 @@ const ROW = 28;
 const LEFT = 130;
 const RIGHT = 16;
 const TOP = 22;
-const WIDTH = 640;
+const MAX_WIDTH = 640;
 
-function scale(lo: number, hi: number) {
+/** The width to draw at: the space there is, so a small screen does not shrink the text. */
+function useDrawingWidth() {
+  const ref = useRef<HTMLElement>(null);
+  const [width, setWidth] = useState(MAX_WIDTH);
+  useEffect(() => {
+    if (!ref.current) return;
+    const observer = new ResizeObserver(([entry]) => {
+      // 0 means the chart is hidden for now
+      if (entry?.contentRect.width) setWidth(Math.min(MAX_WIDTH, Math.round(entry.contentRect.width)));
+    });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, width };
+}
+
+function scale(lo: number, hi: number, width: number) {
   const span = hi - lo || 1;
-  return (v: number) => LEFT + ((v - lo) / span) * (WIDTH - LEFT - RIGHT);
+  return (v: number) => LEFT + ((v - lo) / span) * (width - LEFT - RIGHT);
 }
 
 function ticks(lo: number, hi: number): number[] {
@@ -44,13 +61,14 @@ export interface IntervalRow {
 
 /** Each group's mean and interval for two series, side by side on one shared axis. */
 export function IntervalChart({ rows, labelA, labelB }: { rows: IntervalRow[]; labelA: string; labelB: string }) {
+  const { ref, width } = useDrawingWidth();
   const values = rows.flatMap((r) => [r.a, r.b]).filter(finite);
   const lo = Math.min(0, ...values.map((v) => v.low));
   const hi = Math.max(1, ...values.map((v) => v.high));
-  const x = scale(lo, hi);
+  const x = scale(lo, hi, width);
   const height = TOP + rows.length * ROW + 6;
   return (
-    <figure style={{ margin: 0 }}>
+    <figure ref={ref} style={{ margin: 0 }}>
       <div className="legend" aria-hidden="true">
         <span>
           <span className="swatch" style={{ background: "var(--chart-a)" }} />A: {labelA}
@@ -59,13 +77,13 @@ export function IntervalChart({ rows, labelA, labelB }: { rows: IntervalRow[]; l
           <span className="swatch" style={{ background: "var(--chart-b)" }} />B: {labelB}
         </span>
       </div>
-      <svg className="chart" viewBox={`0 0 ${WIDTH} ${height}`} role="img" aria-label={`Means with intervals per group, A ${labelA}, B ${labelB}`}>
+      <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`Means with intervals per group, A ${labelA}, B ${labelB}`}>
         <Axis lo={lo} hi={hi} height={height} x={x} />
         {rows.map((r, idx) => {
           const y = TOP + idx * ROW + ROW / 2;
           return (
             <g key={r.group}>
-              <rect className="hit-area" x={0} y={y - ROW / 2} width={WIDTH} height={ROW}>
+              <rect className="hit-area" x={0} y={y - ROW / 2} width={width} height={ROW}>
                 <title>{`${r.group}\nA ${labelA}: ${fmtInterval(r.a)} (n=${r.a?.n ?? 0})\nB ${labelB}: ${fmtInterval(r.b)} (n=${r.b?.n ?? 0})`}</title>
               </rect>
               <text x={LEFT - 8} y={y + 4} textAnchor="end">
@@ -99,16 +117,17 @@ export function IntervalChart({ rows, labelA, labelB }: { rows: IntervalRow[]; l
 
 /** B minus A per group with its interval; a filled dot means the interval excludes zero. */
 export function DifferenceChart({ rows }: { rows: { group: string; diff: Difference | undefined }[] }) {
+  const { ref, width } = useDrawingWidth();
   const values = rows.map((r) => r.diff).filter((d): d is Difference => finite(d));
   const reach = Math.max(0.1, ...values.flatMap((v) => [Math.abs(v.low), Math.abs(v.high)]));
-  const x = scale(-reach, reach);
+  const x = scale(-reach, reach, width);
   const height = TOP + rows.length * ROW + 6;
   return (
-    <figure style={{ margin: 0 }}>
+    <figure ref={ref} style={{ margin: 0 }}>
       <div className="legend" aria-hidden="true">
         <span>B − A with its interval. Filled: the interval excludes 0. Open: no difference shown.</span>
       </div>
-      <svg className="chart" viewBox={`0 0 ${WIDTH} ${height}`} role="img" aria-label="Paired difference B minus A per group">
+      <svg className="chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Paired difference B minus A per group">
         <Axis lo={-reach} hi={reach} height={height} x={x} />
         <line className="zero" x1={x(0)} x2={x(0)} y1={TOP - 6} y2={height - 4} />
         {rows.map((r, idx) => {
@@ -116,7 +135,7 @@ export function DifferenceChart({ rows }: { rows: { group: string; diff: Differe
           const d = r.diff;
           return (
             <g key={r.group}>
-              <rect className="hit-area" x={0} y={y - ROW / 2} width={WIDTH} height={ROW}>
+              <rect className="hit-area" x={0} y={y - ROW / 2} width={width} height={ROW}>
                 <title>{`${r.group}: ${d ? `${fmtInterval(d)} over ${d.n} paired questions` : "not computed"}`}</title>
               </rect>
               <text x={LEFT - 8} y={y + 4} textAnchor="end">

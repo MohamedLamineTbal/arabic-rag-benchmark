@@ -345,7 +345,7 @@ export function Reports({ initialA }: { initialA?: string }) {
             <IntervalChart rows={table} labelA={labelA} labelB={labelB} />
             <h3>Difference (B − A)</h3>
             <DifferenceChart rows={table} />
-            <div className="table-wrap">
+            <div className="table-wrap pinned">
               <table aria-label="Comparison table">
                 <thead>
                   <tr>
