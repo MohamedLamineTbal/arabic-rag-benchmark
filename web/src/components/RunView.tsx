@@ -18,7 +18,7 @@ export function MetricsTable({ metrics }: { metrics: RunMetrics }) {
   const systems = Object.entries(metrics.systems ?? {});
   const pct = Math.round((metrics.confidence ?? 0.95) * 100);
   return (
-    <div className="table-wrap">
+    <div className="table-wrap pinned">
       <table aria-label="Overall metrics">
         <caption className="muted" style={{ textAlign: "start", captionSide: "bottom", paddingTop: 6 }}>
           Mean over {metrics.n_answerable ?? "?"} answerable questions, with {pct}% bootstrap intervals (
@@ -129,7 +129,7 @@ export function RunList() {
         <Link href="/reports">Reports</Link>.
       </p>
       <div className="table-wrap">
-        <table aria-label="Runs">
+        <table aria-label="Runs" className="stacked">
           <thead>
             <tr>
               <th>Run</th>
@@ -145,12 +145,12 @@ export function RunList() {
                 <td>
                   <Link href={`/runs/${encodeURIComponent(r.run_id)}`}>{r.run_id}</Link>
                 </td>
-                <td title={r.started_at ?? undefined}>{fmtTime(r.started_at)}</td>
+                <td data-label="Started" title={r.started_at ?? undefined}>{fmtTime(r.started_at)}</td>
                 <td>
                   <HeadlineScores run={r} />
                 </td>
-                <td className="num">{r.n_questions ?? "–"}</td>
-                <td className="mono">
+                <td data-label="Questions" className="num">{r.n_questions ?? "–"}</td>
+                <td data-label="Commit" className="mono">
                   {r.commit?.slice(0, 10) ?? "–"}
                   {r.dirty ? " (dirty)" : ""}
                 </td>

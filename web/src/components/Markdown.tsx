@@ -20,7 +20,7 @@ function cells(line: string): string[] {
 function Table({ head, rule, rows }: { head: string; rule: string; rows: string[] }) {
   const align = cells(rule).map((c) => (c.endsWith(":") ? "num" : undefined));
   return (
-    <div className="table-wrap">
+    <div className="table-wrap pinned">
       <table>
         <thead>
           <tr>

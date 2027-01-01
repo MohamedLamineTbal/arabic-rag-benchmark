@@ -65,6 +65,20 @@ describe("run pages", () => {
     expect(within(withoutMetrics).getAllByRole("cell")[2]).toHaveTextContent("–");
   });
 
+  it("names the values that lose their column header on a small screen", async () => {
+    answer([{ run_id: "r1", started_at, systems: [], n_questions: 4, headline_metric: null, headline_scores: {}, commit: "add00df9361", dirty: false }]);
+    render(<RunList />);
+    const row = await screen.findByRole("row", { name: /r1/ });
+    const labels = within(row).getAllByRole("cell").map((c) => [c.dataset.label, c.textContent]);
+    expect(labels).toEqual([
+      [undefined, "r1"],
+      ["Started", "2026-12-11 19:41 UTC"],
+      [undefined, "–"],
+      ["Questions", "4"],
+      ["Commit", "add00df936"],
+    ]);
+  });
+
   it("warns that scores of different runs are not directly comparable, and links to Reports", async () => {
     answer([{ run_id: "r1", started_at, systems: [], n_questions: 4, headline_metric: null, headline_scores: {}, commit: null, dirty: false }]);
     render(<RunList />);
