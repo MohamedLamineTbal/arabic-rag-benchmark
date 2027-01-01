@@ -1,6 +1,14 @@
+import type { Metadata } from "next";
 import { RunView } from "@/components/RunView";
 
-export default async function RunPage({ params }: { params: Promise<{ id: string }> }) {
+type Params = Promise<{ id: string }>;
+
+export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
+  const { id } = await params;
+  return { title: decodeURIComponent(id) };
+}
+
+export default async function RunPage({ params }: { params: Params }) {
   const { id } = await params;
   const runId = decodeURIComponent(id);
   return (

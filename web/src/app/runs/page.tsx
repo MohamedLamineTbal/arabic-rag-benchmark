@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { RunList } from "@/components/RunView";
+
+export const metadata: Metadata = { title: "Runs" };
 
 export default function RunsPage() {
   return (

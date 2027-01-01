@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { Datasets } from "@/components/Datasets";
+
+export const metadata: Metadata = { title: "Datasets" };
 
 export default function DatasetsPage() {
   return (

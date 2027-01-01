@@ -1,4 +1,8 @@
+import type { Metadata } from "next";
 import { Playground } from "@/components/Playground";
+
+// The layout's title template does not apply to the page next to it, so this title is written in full.
+export const metadata: Metadata = { title: { absolute: "Playground · Arabic RAG Benchmark" } };
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
 

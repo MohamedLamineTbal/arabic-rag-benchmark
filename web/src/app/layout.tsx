@@ -9,7 +9,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 
 export const metadata: Metadata = {
-  title: "Arabic RAG Benchmark",
+  title: { default: "Arabic RAG Benchmark", template: "%s · Arabic RAG Benchmark" },
   description: "Evaluate retrieval on Arabic, English and mixed enterprise documents.",
 };
 
