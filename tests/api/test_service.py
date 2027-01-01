@@ -4,6 +4,7 @@ import csv
 import json
 import os
 import threading
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -247,8 +248,15 @@ def test_runs_read_as_written(served: Path) -> None:
     assert summary.systems == ["bm25", "dense", "hybrid", "hybrid_rerank"]
     assert summary.n_questions == 3 and summary.headline_metric == "recall@5"
 
+    written = json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+    scores = summary.headline_scores
+    assert list(scores) == summary.systems
+    for system, score in scores.items():
+        assert score is not None
+        assert asdict(score) == written["systems"][system]["overall"]["recall@5"]
+
     detail = store.get(run_dir.name)
-    assert detail.metrics == json.loads((run_dir / "metrics.json").read_text(encoding="utf-8"))
+    assert detail.metrics == written
     assert detail.run == json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     assert detail.summary_md == (run_dir / "summary.md").read_text(encoding="utf-8")
     assert detail.config_yaml == served.read_text(encoding="utf-8")
@@ -265,6 +273,22 @@ def test_runs_read_as_written(served: Path) -> None:
     assert failures.failures_md == (run_dir / "failures.md").read_text(encoding="utf-8")
     assert detail.metrics is not None
     assert failures.counts == detail.metrics["failures"]
+
+
+def test_run_list_keeps_runs_and_systems_without_a_score(served: Path) -> None:
+    run_dir = _run(served)
+    store = RunStore(run_dir.parent)
+    path = run_dir / "metrics.json"
+    metrics = json.loads(path.read_text(encoding="utf-8"))
+    del metrics["systems"]["dense"]["overall"]["recall@5"]
+    path.write_text(json.dumps(metrics), encoding="utf-8")
+    (summary,) = store.list_all()
+    assert summary.headline_scores["dense"] is None
+    assert summary.headline_scores["bm25"] is not None
+
+    path.unlink()
+    (summary,) = store.list_all()
+    assert summary.run_id == run_dir.name and summary.headline_scores == {}
 
 
 def test_failure_records_and_older_runs_without_them(served: Path) -> None:

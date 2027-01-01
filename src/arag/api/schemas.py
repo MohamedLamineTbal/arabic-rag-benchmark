@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from arag.config import ChunkingConfig, RetrieverName, SystemConfig
 from arag.datasets import Collection, DocumentUpload
 from arag.documents import Document
+from arag.eval.bootstrap import Interval
 from arag.eval.qrels import Category, Question
 from arag.generate.answer import Answer
 from arag.passages import Passage
@@ -134,6 +135,9 @@ class RunSummary(BaseModel):
     dirty: bool | None
     n_questions: int | None
     headline_metric: str | None
+    headline_scores: dict[str, Interval | None] = Field(
+        description="Each system's headline metric as metrics.json has it; None when it has none."
+    )
     baseline: str | None
     systems: list[str]
 

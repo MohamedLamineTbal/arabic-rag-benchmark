@@ -24,7 +24,7 @@ call a backend directly instead.
 | Experiment Lab | `/lab` | copy a config, change chunking, methods, embedding models and reranker, save it as a new config (decision 019), run it and follow its stage |
 | Datasets | `/datasets` | collections, PDF upload with source, license and date, ingestion, pages with quality flags, chunks; a person writes questions and ticks answering passages (for a collection or the benchmark) |
 | Reports | `/reports` | overview; two systems from one run or two compared per category with intervals (charts, table); every failure by cause; Markdown/CSV export |
-| Runs | `/runs`, `/runs/{id}` | finished runs; a run's metrics with intervals, its summary (original text one click away) and its config as written |
+| Runs | `/runs`, `/runs/{id}` | finished runs with every method's main score and interval; a run's metrics with intervals, its summary (original text one click away) and its config as written |
 
 The playground lists a config's labelled questions to pick from, and reads `?q=`, `?relevant=` (passage ids) and `?config=` from the URL.
 

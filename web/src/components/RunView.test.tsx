@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { vi } from "vitest";
 import type { RunMetrics } from "@/lib/api";
 import { MetricsTable, metricNames, RunList, RunView } from "./RunView";
@@ -38,9 +38,38 @@ describe("run pages", () => {
   const answer = (body: unknown) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body))));
 
   it("lists when each run started in a readable form, with the exact time on hover", async () => {
-    answer([{ run_id: "r1", started_at, systems: ["bm25"], n_questions: 4, headline_metric: null, commit: null, dirty: false }]);
+    answer([{ run_id: "r1", started_at, systems: ["bm25"], n_questions: 4, headline_metric: null, headline_scores: {}, commit: null, dirty: false }]);
     render(<RunList />);
     expect(await screen.findByText("2026-12-11 19:41 UTC")).toHaveAttribute("title", started_at);
+  });
+
+  it("lists every method's main score with its interval, in the run's order, and marks only the baseline", async () => {
+    const headline_scores = {
+      dense: { mean: 0, low: 0, high: 0, n: 4 },
+      bm25: { mean: 0.5, low: 0.25, high: 0.75, n: 4 },
+      hybrid: null,
+    };
+    answer([
+      { run_id: "r1", started_at, systems: Object.keys(headline_scores), baseline: "bm25", n_questions: 4, headline_metric: "recall@5", headline_scores, commit: null, dirty: false },
+      { run_id: "r2", started_at, systems: [], baseline: null, n_questions: null, headline_metric: null, headline_scores: {}, commit: null, dirty: false },
+    ]);
+    render(<RunList />);
+    const scores = await screen.findByRole("list", { name: "recall@5 of r1" });
+    expect(within(scores).getAllByRole("listitem").map((li) => li.textContent?.replace(/\s+/g, " "))).toEqual([
+      "dense 0.000 [0.000, 0.000]",
+      "bm25 baseline 0.500 [0.250, 0.750]",
+      "hybrid –",
+    ]);
+    const withoutMetrics = screen.getByRole("row", { name: /r2/ });
+    expect(within(withoutMetrics).queryByRole("list")).not.toBeInTheDocument();
+    expect(within(withoutMetrics).getAllByRole("cell")[2]).toHaveTextContent("–");
+  });
+
+  it("warns that scores of different runs are not directly comparable, and links to Reports", async () => {
+    answer([{ run_id: "r1", started_at, systems: [], n_questions: 4, headline_metric: null, headline_scores: {}, commit: null, dirty: false }]);
+    render(<RunList />);
+    expect(await screen.findByText(/different runs may use different questions, settings or code/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Reports" })).toHaveAttribute("href", "/reports");
   });
 
   it("shows a run's start time and its summary as a page", async () => {

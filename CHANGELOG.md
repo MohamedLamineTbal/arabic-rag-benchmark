@@ -4,6 +4,9 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Runs page: every method's main score is listed with its interval, in the run's own order, with the
+  baseline marked. It showed only the metric's name before. `GET /runs` has a new field for this,
+  `headline_scores`.
 - Web app: a run's summary and a collection's ingestion report are shown with headings, tables and
   lists, with the original text one click away. Run start times read like "2026-12-11 19:41 UTC".
 - Web app: each page has its own browser tab title, such as "Reports · Arabic RAG Benchmark"; a run's

@@ -95,6 +95,24 @@ export function RunView({ runId }: { runId: string }) {
   );
 }
 
+/** Every system's headline score, in the run's own order: a higher score alone does not prove a better system. */
+function HeadlineScores({ run }: { run: RunSummary }) {
+  const scores = Object.entries(run.headline_scores);
+  if (scores.length === 0) return "–";
+  return (
+    <>
+      <div className="muted">{run.headline_metric}</div>
+      <ul className="scores" aria-label={`${run.headline_metric} of ${run.run_id}`}>
+        {scores.map(([name, score]) => (
+          <li key={name}>
+            {name} {name === run.baseline && <span className="badge">baseline</span>} {fmtInterval(score)}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 export function RunList() {
   const [runs, setRuns] = useState<RunSummary[] | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -105,36 +123,42 @@ export function RunList() {
   if (!runs) return <p className="muted">Loading runs…</p>;
   if (runs.length === 0) return <p className="muted">No finished runs yet. Start one in the Experiment Lab.</p>;
   return (
-    <div className="table-wrap">
-      <table aria-label="Runs">
-        <thead>
-          <tr>
-            <th>Run</th>
-            <th>Started</th>
-            <th>Systems</th>
-            <th className="num">Questions</th>
-            <th>Headline</th>
-            <th>Commit</th>
-          </tr>
-        </thead>
-        <tbody>
-          {runs.map((r) => (
-            <tr key={r.run_id}>
-              <td>
-                <Link href={`/runs/${encodeURIComponent(r.run_id)}`}>{r.run_id}</Link>
-              </td>
-              <td title={r.started_at ?? undefined}>{fmtTime(r.started_at)}</td>
-              <td>{r.systems.join(", ")}</td>
-              <td className="num">{r.n_questions ?? "–"}</td>
-              <td>{r.headline_metric ?? "–"}</td>
-              <td className="mono">
-                {r.commit?.slice(0, 10) ?? "–"}
-                {r.dirty ? " (dirty)" : ""}
-              </td>
+    <div className="stack">
+      <p className="notice">
+        Scores from different runs may use different questions, settings or code. Compare them in{" "}
+        <Link href="/reports">Reports</Link>.
+      </p>
+      <div className="table-wrap">
+        <table aria-label="Runs">
+          <thead>
+            <tr>
+              <th>Run</th>
+              <th>Started</th>
+              <th style={{ width: "60%" }}>Scores (mean and interval)</th>
+              <th className="num">Questions</th>
+              <th>Commit</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {runs.map((r) => (
+              <tr key={r.run_id}>
+                <td>
+                  <Link href={`/runs/${encodeURIComponent(r.run_id)}`}>{r.run_id}</Link>
+                </td>
+                <td title={r.started_at ?? undefined}>{fmtTime(r.started_at)}</td>
+                <td>
+                  <HeadlineScores run={r} />
+                </td>
+                <td className="num">{r.n_questions ?? "–"}</td>
+                <td className="mono">
+                  {r.commit?.slice(0, 10) ?? "–"}
+                  {r.dirty ? " (dirty)" : ""}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

@@ -29,7 +29,7 @@ const metrics: RunMetrics = {
 
 const run: RunDetail = { run_id: "r1", run: { seed: 42 }, metrics, summary_md: "", config_yaml: null, files: [] };
 const runs: RunSummary[] = [
-  { run_id: "r1", started_at: null, command: null, commit: null, dirty: null, n_questions: 4, headline_metric: "recall@5", baseline: "bm25", systems: ["bm25", "dense"] },
+  { run_id: "r1", started_at: null, command: null, commit: null, dirty: null, n_questions: 4, headline_metric: "recall@5", headline_scores: {}, baseline: "bm25", systems: ["bm25", "dense"] },
 ];
 
 const comparison: RunComparison = {

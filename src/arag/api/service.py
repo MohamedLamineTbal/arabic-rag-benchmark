@@ -467,6 +467,7 @@ class RunStore:
             metrics = _read_json(run_dir / "metrics.json") or {}
             git = run.get("git") or {}
             systems = metrics.get("systems") or {}
+            headline = metrics.get("headline_metric")
             summaries.append(
                 RunSummary(
                     run_id=run_id,
@@ -475,7 +476,11 @@ class RunStore:
                     commit=git.get("commit"),
                     dirty=git.get("dirty"),
                     n_questions=metrics.get("n_questions"),
-                    headline_metric=metrics.get("headline_metric"),
+                    headline_metric=headline,
+                    headline_scores={
+                        name: (scores.get("overall") or {}).get(headline)
+                        for name, scores in systems.items()
+                    },
                     baseline=metrics.get("baseline"),
                     systems=list(systems),
                 )

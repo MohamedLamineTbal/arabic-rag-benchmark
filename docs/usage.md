@@ -122,7 +122,7 @@ for them.
 | `GET /configs` | the configs next to the served one, their systems, ingested or not |
 | `POST /search` | passages per system, with text, pages, language, flags and scores; an optional `category` of `ar_to_en` or `en_to_ar` searches only the answer's language (`searched_lang` in the reply) |
 | `POST /ask` | a cited answer or an abstention from one system's passages, as the model wrote it; takes the same `category`; needs a `generation` section (409 without it, 503 when the reply is not cached and no key is set) |
-| `GET /runs`, `/runs/{id}` | finished runs; a run's files exactly as written |
+| `GET /runs`, `/runs/{id}` | finished runs with each system's headline score and interval (`headline_scores`); a run's files exactly as written |
 | `GET /runs/{id}/queries`, `/runs/{id}/failures` | per-query rows, failure report (Markdown and records) |
 | `GET /compare` | paired bootstrap difference of two systems from one run or two, overall and per category |
 | `POST /evaluations`, `GET /evaluations[/{job_id}]` | run an evaluation in the background, one at a time; missing passages are ingested first |
