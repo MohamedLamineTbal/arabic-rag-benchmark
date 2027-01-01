@@ -4,6 +4,7 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Playground: Enter in the question starts the search; Shift+Enter adds a new line.
 - Experiment Lab: choosing another base config asks before discarding unsaved changes. It
   replaced the form at once before.
 - Reports: the page opens with two systems of the same run, the baseline and the next one,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   api,
   type AskResponse,
@@ -126,9 +126,18 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
     setSelected((cur) => (cur.includes(name) ? cur.filter((s) => s !== name) : [...cur, name]));
   }
 
+  const canSearch = !busy && query.trim() !== "" && selected.length > 0;
+
+  /** Enter searches; Shift+Enter adds a line, and Enter that confirms a composed word is left alone. */
+  function searchOnEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    if (canSearch) event.currentTarget.form?.requestSubmit();
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!query.trim() || selected.length === 0) return;
+    if (!canSearch) return;
     setBusy(true);
     setError(null);
     setAnswer(null);
@@ -178,6 +187,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
               setQuery(e.target.value);
               setPicked("");
             }}
+            onKeyDown={searchOnEnter}
             placeholder="اكتب سؤالك هنا… or type a question in English"
           />
         </label>
@@ -277,7 +287,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
           />
         </label>
         <div className="row">
-          <button className="primary" type="submit" disabled={busy || !query.trim() || selected.length === 0}>
+          <button className="primary" type="submit" disabled={!canSearch}>
             {busy ? (models === "loading" ? "Searching… (loading models)" : "Searching…") : "Search"}
           </button>
           {config?.generation ? (
