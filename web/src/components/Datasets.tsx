@@ -17,6 +17,7 @@ import { queryTerms } from "@/lib/highlight";
 import { describeChunking } from "@/lib/labels";
 import { ErrorBox } from "./ErrorBox";
 import { Flags } from "./Flags";
+import { Markdown } from "./Markdown";
 import { PassageText } from "./PassageText";
 import { QuestionWriter, type QuestionSource } from "./QuestionWriter";
 
@@ -448,9 +449,7 @@ function CollectionPanel({ collectionId, configs }: { collectionId: string; conf
           {detail.report_md && (
             <details>
               <summary>Last ingestion report</summary>
-              <pre className="card" style={{ whiteSpace: "pre-wrap" }} dir="auto">
-                {detail.report_md}
-              </pre>
+              <Markdown text={detail.report_md} />
             </details>
           )}
         </div>
