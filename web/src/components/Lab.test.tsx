@@ -79,8 +79,8 @@ function backend(hold?: Promise<void>) {
       }
       return json(job, 202);
     }
-    if (url.endsWith("/configs")) return json([info]);
-    if (url.includes("/configs/")) return json(detail);
+    if (url.endsWith("/configs")) return json([info, { ...info, name: "other", served: false }]);
+    if (url.includes("/configs/")) return json({ ...detail, name: url.split("/").at(-1) });
     if (url.endsWith("/evaluations")) return json([]);
     return json({ detail: "not found" }, 404);
   });
@@ -165,6 +165,57 @@ describe("Lab", () => {
     fireEvent.change(screen.getByLabelText("Description (optional)"), { target: { value: "changed" } });
     release();
     await waitFor(() => expect(save).toBeEnabled());
+    expect(screen.getByRole("button", { name: "Run the saved config" })).toBeDisabled();
+  });
+});
+
+describe("choosing another base config", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** Open the Lab; `answer` is what the person replies when asked to discard changes. */
+  async function openLab(answer: boolean) {
+    backend();
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(answer);
+    render(<Lab />);
+    const base = await screen.findByLabelText("Base config");
+    expect(base).toHaveValue("default");
+    return { ask, base };
+  }
+  const chooseOther = (base: HTMLElement) => fireEvent.change(base, { target: { value: "other" } });
+  const editSize = () => fireEvent.change(screen.getByLabelText("Words per chunk"), { target: { value: "150" } });
+
+  it("keeps unsaved edits when the person does not want to discard them", async () => {
+    const { ask, base } = await openLab(false);
+    editSize();
+    chooseOther(base);
+    expect(ask).toHaveBeenCalledWith("Discard your unsaved changes?");
+    expect(base).toHaveValue("default");
+    expect(screen.getByLabelText("Words per chunk")).toHaveValue(150);
+  });
+
+  it("loads the other config when the person discards the edits", async () => {
+    const { ask, base } = await openLab(true);
+    editSize();
+    chooseOther(base);
+    await waitFor(() => expect(base).toHaveValue("other"));
+    expect(screen.getByLabelText("Words per chunk")).toHaveValue(300);
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not ask when nothing would be lost: no edits, or edits just saved", async () => {
+    const { ask, base } = await openLab(false);
+    chooseOther(base);
+    await waitFor(() => expect(base).toHaveValue("other"));
+
+    fireEvent.change(screen.getByLabelText("Config name"), { target: { value: "small" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save config" }));
+    await screen.findByText("Show the saved file");
+    fireEvent.change(base, { target: { value: "default" } });
+    await waitFor(() => expect(base).toHaveValue("default"));
+    expect(ask).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Run the saved config" })).toBeDisabled();
   });
 });

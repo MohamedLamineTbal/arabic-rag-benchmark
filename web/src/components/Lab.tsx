@@ -186,7 +186,7 @@ export function Lab() {
   const [detail, setDetail] = useState<ConfigDetail | null>(null);
   const [form, setForm] = useState<LabForm | null>(null);
   const [lastSaved, setLastSaved] = useState<SavedConfig | null>(null);
-  const [savedForm, setSavedForm] = useState<LabForm | null>(null);
+  const [cleanForm, setCleanForm] = useState<LabForm | null>(null); // as last loaded or saved
   const [savedYaml, setSavedYaml] = useState<string | null>(null);
   const [runName, setRunName] = useState("lab");
   const [jobs, setJobs] = useState<EvaluationJob[]>([]);
@@ -198,7 +198,10 @@ export function Lab() {
       .config(name)
       .then((d) => {
         setDetail(d);
-        setForm(formFromDetail(d));
+        const loaded = formFromDetail(d);
+        setForm(loaded);
+        setCleanForm(loaded);
+        setLastSaved(null);
       })
       .catch(setError);
   }
@@ -233,10 +236,16 @@ export function Lab() {
 
   const update = (change: Partial<LabForm>) => setForm({ ...form, ...change });
   // Every edit makes a new form, so a saved config counts only until the next edit.
-  const saved = form === savedForm ? lastSaved : null;
+  const edited = form !== cleanForm;
+  const saved = edited ? null : lastSaved;
   const found = problems(form, detail);
   const mapping = needsLabelMapping(form, detail);
   const c = form.chunking;
+
+  function chooseBase(name: string) {
+    if (edited && !window.confirm("Discard your unsaved changes?")) return;
+    loadBase(name);
+  }
 
   async function save() {
     if (!form || !detail) return;
@@ -245,7 +254,7 @@ export function Lab() {
     try {
       const result = await api.saveConfig(toDraft(form, detail));
       setLastSaved(result);
-      setSavedForm(form);
+      setCleanForm(form);
       setSavedYaml(null);
       setSavedYaml((await api.config(result.name)).yaml);
       setConfigs(await api.configs());
@@ -276,7 +285,7 @@ export function Lab() {
         <div className="row">
           <label>
             Start from config (its documents and questions are kept)
-            <select aria-label="Base config" value={form.base} onChange={(e) => loadBase(e.target.value)}>
+            <select aria-label="Base config" value={form.base} onChange={(e) => chooseBase(e.target.value)}>
               {configs.map((cfg) => (
                 <option key={cfg.name} value={cfg.name} disabled={!cfg.valid}>
                   {cfg.name}

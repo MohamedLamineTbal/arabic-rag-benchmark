@@ -4,6 +4,8 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Experiment Lab: choosing another base config asks before discarding unsaved changes. It
+  replaced the form at once before.
 - Reports: the page opens with two systems of the same run, the baseline and the next one,
   and run B follows run A until a person chooses it. It compared the baselines of the two
   newest runs before, even when they came from different experiments.
