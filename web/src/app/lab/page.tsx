@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { Lab } from "@/components/Lab";
+
+export const metadata: Metadata = { title: "Experiment Lab" };
 
 export default function LabPage() {
   return (

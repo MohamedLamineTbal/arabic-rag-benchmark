@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { Reports } from "@/components/Reports";
+
+export const metadata: Metadata = { title: "Reports" };
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
 
