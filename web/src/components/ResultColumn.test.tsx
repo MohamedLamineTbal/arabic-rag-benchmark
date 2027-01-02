@@ -28,6 +28,14 @@ describe("ResultColumn", () => {
     expect(screen.getByText("reversed")).toBeInTheDocument();
   });
 
+  it("links each passage's page to that page of the document", () => {
+    render(<ResultColumn system="bm25" hits={bm25} reference="bm25" referenceHits={bm25} relevant={[]} config="default" />);
+    const links = screen.getAllByRole("link", { name: "p. 3" });
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveAttribute("href", "/datasets?config=default&doc=doc&page=3");
+    expect(links[0]).toHaveAttribute("target", "_blank"); // the results stay open
+  });
+
   it("says whether the labelled passage was found", () => {
     const { rerender } = render(
       <ResultColumn system="dense" hits={dense} reference="bm25" referenceHits={bm25} relevant={["p3"]} />,

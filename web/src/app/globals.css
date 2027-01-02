@@ -103,6 +103,7 @@ h3 { font-size: 1rem; margin: 0 0 0.5rem; }
 .card {
   background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px;
 }
+.card[aria-current] { border-color: var(--accent); }
 
 .row { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: flex-end; }
 .stack { display: flex; flex-direction: column; gap: 0.75rem; }

@@ -331,6 +331,7 @@ export function Playground({ initialQuery = "", initialRelevant = "", initialCon
               referenceHits={result.results[ref]}
               relevant={relevant}
               terms={terms}
+              config={result.config}
             />
           ))}
         </div>

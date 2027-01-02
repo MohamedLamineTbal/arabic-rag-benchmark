@@ -4,6 +4,12 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Datasets: a benchmark config now shows its documents, their extracted pages with quality flags and
+  their chunks, next to its questions; each page links to the same page of the PDF. Only uploaded
+  collections could be browsed before. The page's address keeps the dataset, document and page.
+- Reports and Playground: a passage's page number opens that page of the document in a new tab.
+- API: `GET /configs/{name}/documents`, and `pages`, `passages` and `pdf` of one document, all
+  read-only.
 - Reports: the page's address keeps the runs, systems, metric and failure filters a person chose, so
   a reload or a shared link opens the same comparison. When the address names a system or metric the
   run does not have, the page says what it shows instead.

@@ -1,6 +1,7 @@
 import type { Hit } from "@/lib/api";
 import { changeLabel, evidence, rankChanges, type RankChange } from "@/lib/ranks";
 import { Flags } from "./Flags";
+import { PageLink } from "./PageLink";
 import { PassageText } from "./PassageText";
 
 function ChangeBadge({ change, reference }: { change: RankChange; reference: string }) {
@@ -40,6 +41,7 @@ export function ResultColumn({
   referenceHits,
   relevant,
   terms = [],
+  config,
 }: {
   system: string;
   hits: Hit[];
@@ -47,6 +49,7 @@ export function ResultColumn({
   referenceHits: Hit[] | undefined;
   relevant: string[];
   terms?: string[];
+  config?: string;
 }) {
   const changes = rankChanges(hits, system === reference ? undefined : referenceHits);
   const wanted = new Set(relevant);
@@ -74,8 +77,8 @@ export function ResultColumn({
             <div className="hit-meta">
               <span className="mono">{h.passage.passage_id}</span>
               <span>
-                {h.passage.title ?? h.passage.doc_id}, p. {h.passage.page_start}
-                {h.passage.page_end !== h.passage.page_start ? `–${h.passage.page_end}` : ""}
+                {h.passage.title ?? h.passage.doc_id},{" "}
+                <PageLink docId={h.passage.doc_id} start={h.passage.page_start} end={h.passage.page_end} config={config} />
               </span>
             </div>
             <PassageText
