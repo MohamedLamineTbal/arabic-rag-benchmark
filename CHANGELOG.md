@@ -4,6 +4,8 @@ All notable changes. Dates are when a step is merged into `main`.
 
 ## Unreleased: web platform
 
+- Datasets: a question being written, with its ticked passages, stays when another tab is opened
+  and closed again. Switching tabs cleared it before.
 - Datasets: a benchmark config now shows its documents, their extracted pages with quality flags and
   their chunks, next to its questions; each page links to the same page of the PDF. Only uploaded
   collections could be browsed before. The page's address keeps the dataset, document and page.

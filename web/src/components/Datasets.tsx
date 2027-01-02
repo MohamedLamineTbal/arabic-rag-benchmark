@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useAddress, writeAddress } from "@/lib/address";
 import {
   api,
@@ -256,6 +256,13 @@ function TabRow({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
       ))}
     </div>
   );
+}
+
+/** A tab that loads when first opened, then is only hidden, so what a person typed in it is not lost. */
+function KeptTab({ shown, children }: { shown: boolean; children: ReactNode }) {
+  const [opened, setOpened] = useState(shown);
+  if (shown && !opened) setOpened(true);
+  return opened && <div hidden={!shown}>{children}</div>;
 }
 
 function DocumentsTable({ documents }: { documents: DocumentInfo[] }) {
@@ -534,8 +541,14 @@ function CollectionPanel({ collectionId, configs }: { collectionId: string; conf
       {tab === "pages" && <PagesView documents={detail.documents} load={loadPages} />}
       {tab === "chunks" &&
         (detail.ingested ? <ChunksView key={version} load={loadChunks} /> : <p className="notice">Ingest the collection first.</p>)}
-      {tab === "questions" &&
-        (detail.ingested ? <QuestionWriter key={`${config}-${version}`} source={source} /> : <p className="notice">Ingest the collection first: questions point at its chunks.</p>)}
+      {tab === "questions" && !detail.ingested && (
+        <p className="notice">Ingest the collection first: questions point at its chunks.</p>
+      )}
+      {detail.ingested && (
+        <KeptTab shown={tab === "questions"}>
+          <QuestionWriter key={`${config}-${version}`} source={source} />
+        </KeptTab>
+      )}
     </section>
   );
 }
@@ -556,10 +569,10 @@ function ConfigQuestions({ name }: { name: string }) {
     [name],
   );
   return (
-    <>
+    <div className="stack">
       <p className="muted">Passages are found with the config&apos;s search; tick only the ones that answer the question.</p>
       <QuestionWriter source={source} />
-    </>
+    </div>
   );
 }
 
@@ -601,7 +614,11 @@ function BenchmarkPanel({ name, ingested }: { name: string; ingested: boolean })
         </p>
       )}
       {tab === "chunks" && ingested && documents.length > 0 && <ConfigChunks name={name} documents={documents} />}
-      {tab === "questions" && ingested && <ConfigQuestions name={name} />}
+      {ingested && (
+        <KeptTab shown={tab === "questions"}>
+          <ConfigQuestions name={name} />
+        </KeptTab>
+      )}
     </section>
   );
 }
