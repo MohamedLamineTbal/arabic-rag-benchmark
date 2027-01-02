@@ -191,6 +191,18 @@ describe("Datasets, benchmark documents", () => {
     expect(screen.getByLabelText("Dataset")).toHaveDisplayValue("gone");
   });
 
+  it("keeps a question being written while other tabs are open", async () => {
+    benchmark();
+    render(<Datasets />);
+    fireEvent.click(await screen.findByRole("tab", { name: "questions" }));
+    fireEvent.change(screen.getByLabelText("Question text"), { target: { value: "كم مدة الإجازة؟" } });
+    fireEvent.click(screen.getByRole("tab", { name: "pages" }));
+    expect(await screen.findByText("law_ar text 1")).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "Question text" })).toBeNull(); // out of sight on the other tabs
+    fireEvent.click(screen.getByRole("tab", { name: "questions" }));
+    expect(screen.getByRole("textbox", { name: "Question text" })).toHaveValue("كم مدة الإجازة؟");
+  });
+
   it("shows the pages of a config that is not ingested, and says how to make its chunks", async () => {
     benchmark({ ingested: false });
     render(<Datasets />);
@@ -282,6 +294,20 @@ describe("Datasets", () => {
     fireEvent.click(await screen.findByRole("tab", { name: "chunks" }));
     expect(await screen.findByText("ساعات العمل")).toHaveAttribute("dir", "rtl");
     expect(screen.getByText("reversed")).toBeInTheDocument();
+  });
+
+  it("keeps a collection's question and its ticked passages while other tabs are open", async () => {
+    backend();
+    render(<Datasets />);
+    fireEvent.click(await screen.findByRole("tab", { name: "questions" }));
+    fireEvent.change(screen.getByLabelText("Question text"), { target: { value: "إجازة" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByLabelText("Answers: leave_ar-0000"));
+    fireEvent.click(screen.getByRole("tab", { name: "chunks" }));
+    await screen.findByLabelText("Filter chunks");
+    fireEvent.click(screen.getByRole("tab", { name: "questions" }));
+    expect(screen.getByRole("textbox", { name: "Question text" })).toHaveValue("إجازة");
+    expect(screen.getByRole("checkbox", { name: "Answers: leave_ar-0000" })).toBeChecked();
   });
 
   it("saves exactly the question the person typed and the passages they ticked", async () => {
