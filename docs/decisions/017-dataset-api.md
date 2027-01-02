@@ -28,7 +28,12 @@ and `questions.jsonl`.
   them, through the app's `save_question`, so the same validator applies and nothing is
   written on any problem. The API has no PUT, PATCH or DELETE route: questions are never
   edited or removed through it, and it never generates questions or labels.
+- The benchmark's documents are read through `/configs/{name}/documents`: pages, passages
+  and the PDF. Nothing there writes to `data/raw`. Pages and the PDF are refused when the
+  file is not the one pinned in the documents CSV, since the passages came from that one.
 
 **Consequences.** Collections are separate from the benchmark: their passages and
 questions never enter benchmark runs. Evaluating a collection is a later step.
 Ingestion runs inside the request; large collections will need a background job.
+The API serves the benchmark PDFs to whoever can reach it. It listens on this computer
+only by default; check the licenses (`data/raw/SOURCES.md`) before exposing it.

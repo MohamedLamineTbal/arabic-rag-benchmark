@@ -1,7 +1,12 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { vi } from "vitest";
 import type { CollectionDetail, ConfigInfo, Passages, Questions } from "@/lib/api";
 import { Datasets } from "./Datasets";
+
+vi.mock("next/navigation", () => import("@/test/navigation"));
+
+const open = (search: string) => window.history.replaceState(null, "", `/datasets${search}`);
+const address = () => Object.fromEntries(new URLSearchParams(window.location.search));
 
 const configs: ConfigInfo[] = [
   {
@@ -73,7 +78,133 @@ function backend() {
   return posts;
 }
 
+/** A benchmark of two documents; the second has three pages. `hold` delays the answer for one document. */
+function benchmark({ ingested = true, hold }: { ingested?: boolean; hold?: { docId: string; until: Promise<void> } } = {}) {
+  const urls: string[] = [];
+  const doc = detail.documents[0]!;
+  const documents = [
+    { ...doc, doc_id: "law_ar", title: "نظام العمل", license: "", date: "" },
+    { ...doc, doc_id: "report_en", title: "Board report", lang: "en" as const },
+  ];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+      urls.push(url);
+      const docId = /documents\/([^/]+)\//.exec(url)?.[1] ?? "";
+      if (hold && docId === hold.docId) await hold.until;
+      if (url.endsWith("/configs")) return json([{ ...configs[0], ingested }]);
+      if (url.endsWith("/collections")) return json([]);
+      if (url.includes("/configs/gone/")) return json({ detail: "no config 'gone'" }, 404);
+      if (url.endsWith("/documents")) return json(documents);
+      if (docId === "nope") return json({ detail: "no document 'nope' in config 'default'" }, 404);
+      if (url.endsWith("/pages")) {
+        const pages = [1, 2, 3].map((number) => ({ number, text: `${docId} text ${number}`, flags: [], stats: {} }));
+        return json({ config: "default", doc_id: docId, pages });
+      }
+      if (url.endsWith("/passages")) {
+        return json({ ...passages, config: "default", doc_id: docId, passages: [{ ...passages.passages[0], passage_id: `${docId}-0000` }] });
+      }
+      if (url.endsWith("/questions")) return json(questions);
+      return json({ detail: "not found" }, 404);
+    }),
+  );
+  return urls;
+}
+
+describe("Datasets, benchmark documents", () => {
+  const scrolledTo: string[] = [];
+  beforeEach(() => {
+    open("");
+    scrolledTo.length = 0;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolledTo.push(this.id);
+    };
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("opens on the benchmark's documents when there is no collection, without upload or ingest", async () => {
+    benchmark();
+    render(<Datasets />);
+    const table = await screen.findByRole("table", { name: "Documents" });
+    expect(within(table).getByText("نظام العمل")).toBeInTheDocument();
+    expect(within(table).getAllByText("–")).toHaveLength(2); // no license or date recorded
+    expect(address()).toEqual({ config: "default" });
+    expect(screen.queryByRole("button", { name: "Ingest" })).toBeNull();
+    expect(screen.queryByRole("form", { name: "Upload a PDF" })).toBeNull();
+  });
+
+  it("opens a linked document at its page, with a link to that page of the PDF", async () => {
+    open("?doc=report_en&page=2"); // as in a link from Reports, which names no config
+    benchmark();
+    render(<Datasets />);
+    const page = await screen.findByRole("article", { name: "Page 2" });
+    expect(page).toHaveTextContent("report_en text 2");
+    expect(page).toHaveAttribute("aria-current", "true");
+    expect(scrolledTo.at(-1)).toBe("page-2");
+    expect(within(page).getByRole("link", { name: "Open the PDF at this page" })).toHaveAttribute(
+      "href",
+      "/api/configs/default/documents/report_en/pdf#page=2",
+    );
+    expect(address()).toEqual({ config: "default", doc: "report_en", page: "2" });
+  });
+
+  it("keeps the chosen document in the address and for its chunks, loading one document at a time", async () => {
+    open("?config=default&doc=report_en&page=2");
+    const urls = benchmark();
+    render(<Datasets />);
+    fireEvent.change(await screen.findByLabelText("Document"), { target: { value: "law_ar" } });
+    expect(await screen.findByText("law_ar text 1")).toBeInTheDocument();
+    expect(screen.queryByText("report_en text 1")).toBeNull();
+    expect(address()).toEqual({ config: "default", doc: "law_ar" });
+    fireEvent.click(screen.getByRole("tab", { name: "chunks" }));
+    expect(await screen.findByText("law_ar-0000")).toBeInTheDocument();
+    expect(urls.filter((u) => u.endsWith("/passages"))).toEqual(["/api/configs/default/documents/law_ar/passages"]);
+  });
+
+  it("ignores a slow answer for a document that is no longer chosen", async () => {
+    open("?config=default&doc=report_en");
+    let release = () => {};
+    benchmark({ hold: { docId: "report_en", until: new Promise((resolve) => (release = resolve)) } });
+    render(<Datasets />);
+    fireEvent.change(await screen.findByLabelText("Document"), { target: { value: "law_ar" } });
+    await screen.findByText("law_ar text 1");
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText("law_ar text 1")).toBeInTheDocument();
+  });
+
+  it("says when the address names a page, document or config that does not exist", async () => {
+    open("?config=default&doc=report_en&page=9");
+    benchmark();
+    const { unmount } = render(<Datasets />);
+    expect(await screen.findByText(/has 3 pages, so there is no page 9/)).toBeInTheDocument();
+    unmount();
+    open("?config=default&doc=nope");
+    const second = render(<Datasets />);
+    expect(await screen.findByText(/no document 'nope'/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Document")).toHaveDisplayValue("nope: not in this dataset");
+    second.unmount();
+    open("?config=gone");
+    render(<Datasets />);
+    expect(await screen.findByText(/no config 'gone'/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Dataset")).toHaveDisplayValue("gone");
+  });
+
+  it("shows the pages of a config that is not ingested, and says how to make its chunks", async () => {
+    benchmark({ ingested: false });
+    render(<Datasets />);
+    fireEvent.click(await screen.findByRole("tab", { name: "pages" }));
+    expect(await screen.findByText("law_ar text 1")).toBeInTheDocument();
+    for (const name of ["chunks", "questions"]) {
+      fireEvent.click(screen.getByRole("tab", { name }));
+      expect(screen.getByText("uv run arag ingest -c configs/default.yaml")).toBeInTheDocument();
+    }
+  });
+});
+
 describe("Datasets", () => {
+  beforeEach(() => open(""));
   afterEach(() => vi.unstubAllGlobals());
 
   it("shows a collection's documents with their provenance and asks for source, license and date", async () => {

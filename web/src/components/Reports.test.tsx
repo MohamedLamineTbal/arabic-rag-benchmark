@@ -4,21 +4,7 @@ import type { RunDetail, RunMetrics, RunSummary } from "@/lib/api";
 import type { FailureRecord, RunComparison } from "@/lib/reports";
 import { Reports } from "./Reports";
 
-// As in Next.js: useSearchParams follows history.replaceState.
-vi.mock("next/navigation", async () => {
-  const { useSyncExternalStore } = await import("react");
-  const listeners = new Set<() => void>();
-  const replace = window.history.replaceState.bind(window.history);
-  window.history.replaceState = (...args) => {
-    replace(...args);
-    listeners.forEach((listener) => listener());
-  };
-  const subscribe = (listener: () => void) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  };
-  return { useSearchParams: () => new URLSearchParams(useSyncExternalStore(subscribe, () => window.location.search)) };
-});
+vi.mock("next/navigation", () => import("@/test/navigation"));
 
 const open = (search: string) => window.history.replaceState(null, "", `/reports${search}`);
 const address = () => Object.fromEntries(new URLSearchParams(window.location.search));
@@ -253,6 +239,9 @@ describe("Reports", () => {
     render(<Reports />);
     expect(await screen.findByText("1 failures (no labelled passage in the top k); every one is listed.")).toBeInTheDocument();
     expect(screen.getByText("ثماني ساعات")).toHaveAttribute("dir", "rtl");
+    // expected and retrieved passages both link to their page of the document
+    expect(screen.getByText("p. 3")).toHaveAttribute("href", "/datasets?doc=d&page=3");
+    expect(screen.getByText("p. 1")).toHaveAttribute("href", "/datasets?doc=d&page=1");
     fireEvent.change(screen.getByLabelText("Group failures by"), { target: { value: "suggested" } });
     expect(screen.getByText("semantics", { selector: "strong" })).toBeInTheDocument();
   });

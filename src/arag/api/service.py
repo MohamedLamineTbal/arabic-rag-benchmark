@@ -30,6 +30,8 @@ from arag.api.schemas import (
     ConfigDetail,
     ConfigDraft,
     ConfigInfo,
+    ConfigPages,
+    ConfigPassages,
     EvaluationJob,
     FailureReport,
     Hit,
@@ -63,15 +65,16 @@ from arag.app.logic import (
 )
 from arag.config import Config, find_project_root, load_config
 from arag.datasets import Collection, DocumentUpload
-from arag.documents import Document
+from arag.documents import Document, load_documents
 from arag.eval.compare import compare, metric_values
 from arag.eval.crosslingual import target_language
 from arag.eval.qrels import Category, Question, check_questions, load_questions
 from arag.eval.runner import evaluate
 from arag.generate.llm import Generator
+from arag.ingest.extract import file_sha256
 from arag.ingest.pipeline import ingest_all, passages_path
 from arag.normalize.display import display_text
-from arag.passages import read_passages
+from arag.passages import Passage, read_passages
 from arag.retrievers.dense import Encoder
 from arag.retrievers.rerank import Scorer
 
@@ -731,6 +734,22 @@ def add_question(path: Path, passage_ids: set[str], body: QuestionCreate) -> Que
     return next(q for q in questions if q.qid == qid)
 
 
+def _page(view: datasets.PageView) -> Page:
+    return Page(
+        number=view.number,
+        text=view.text,
+        display_text=display_text(view.text, view.flags),
+        flags=list(view.flags),
+        stats=view.stats,
+    )
+
+
+def _stored_passage(passage: Passage) -> StoredPassageOut:
+    return StoredPassageOut(
+        **passage.model_dump(), display_text=display_text(passage.text, passage.flags)
+    )
+
+
 class DatasetService:
     """Collections, uploads, ingestion, inspection and questions.
 
@@ -824,16 +843,7 @@ class DatasetService:
         return Pages(
             collection_id=collection_id,
             doc_id=doc_id,
-            pages=[
-                Page(
-                    number=v.number,
-                    text=v.text,
-                    display_text=display_text(v.text, v.flags),
-                    flags=list(v.flags),
-                    stats=v.stats,
-                )
-                for v in views
-            ],
+            pages=[_page(v) for v in views],
         )
 
     def passages(
@@ -858,10 +868,7 @@ class DatasetService:
             collection_id=collection_id,
             chunking=cfg.chunking.tag(),
             total=len(found),
-            passages=[
-                StoredPassageOut(**p.model_dump(), display_text=display_text(p.text, p.flags))
-                for p in found[offset:end]
-            ],
+            passages=[_stored_passage(p) for p in found[offset:end]],
         )
 
     def _question_target(self, collection_id: str, config: str | None) -> tuple[Path, set[str]]:
@@ -882,6 +889,13 @@ class DatasetService:
         return add_question(path, ids, body)
 
 
+def _config_passages(cfg: Config, config: str) -> list[Passage]:
+    path = passages_path(cfg)
+    if not path.is_file():
+        raise ConflictError(f"config {config!r} is not ingested; run `arag ingest` first")
+    return read_passages(path)
+
+
 def config_question_target(registry: ConfigRegistry, config: str) -> tuple[Path, set[str]]:
     """Return a config's questions file and the ids of its passages.
 
@@ -890,10 +904,75 @@ def config_question_target(registry: ConfigRegistry, config: str) -> tuple[Path,
         ConflictError: the config is not ingested.
     """
     cfg = registry.load(config)
-    path = passages_path(cfg)
-    if not path.is_file():
-        raise ConflictError(f"config {config!r} is not ingested; run `arag ingest` first")
-    return cfg.paths.qrels_path, {p.passage_id for p in read_passages(path)}
+    return cfg.paths.qrels_path, {p.passage_id for p in _config_passages(cfg, config)}
+
+
+def config_documents(registry: ConfigRegistry, config: str) -> list[Document]:
+    """Return the documents a config evaluates on, in file order.
+
+    Raises:
+        NotFoundError: unknown config.
+    """
+    path = registry.load(config).paths.documents_csv
+    return load_documents(path) if path.is_file() else []
+
+
+def _config_document(registry: ConfigRegistry, config: str, doc_id: str) -> tuple[Config, Document]:
+    for doc in config_documents(registry, config):
+        if doc.doc_id == doc_id:
+            return registry.load(config), doc
+    raise NotFoundError(f"no document {doc_id!r} in config {config!r}")
+
+
+def _pinned_pdf(cfg: Config, doc: Document) -> Path:
+    pdf = cfg.paths.raw_dir / doc.file
+    if not pdf.is_file():
+        raise ConflictError(f"{doc.file} is not downloaded; run `arag download` first")
+    if file_sha256(pdf) != doc.sha256:
+        raise ConflictError(f"{doc.file} differs from the sha256 pinned in the documents CSV")
+    return pdf
+
+
+def config_pdf(registry: ConfigRegistry, config: str, doc_id: str) -> Path:
+    """Return the PDF of a config's document, checked against its pinned SHA-256.
+
+    Raises:
+        NotFoundError: unknown config or document.
+        ConflictError: the PDF is not downloaded, or is not the pinned one.
+    """
+    return _pinned_pdf(*_config_document(registry, config, doc_id))
+
+
+def config_pages(registry: ConfigRegistry, config: str, doc_id: str) -> ConfigPages:
+    """Return the pages of a config's document as extracted, with their quality flags.
+
+    Raises:
+        NotFoundError: unknown config or document.
+        ConflictError: the PDF is not downloaded, or is not the pinned one.
+    """
+    cfg, doc = _config_document(registry, config, doc_id)
+    _pinned_pdf(cfg, doc)
+    return ConfigPages(
+        config=config, doc_id=doc_id, pages=[_page(v) for v in datasets.page_views(cfg, doc)]
+    )
+
+
+def config_passages(registry: ConfigRegistry, config: str, doc_id: str) -> ConfigPassages:
+    """Return the passages a config made of one document.
+
+    Raises:
+        NotFoundError: unknown config or document.
+        ConflictError: the config is not ingested.
+    """
+    cfg, _ = _config_document(registry, config, doc_id)
+    found = [p for p in _config_passages(cfg, config) if p.doc_id == doc_id]
+    return ConfigPassages(
+        config=config,
+        doc_id=doc_id,
+        chunking=cfg.chunking.tag(),
+        total=len(found),
+        passages=[_stored_passage(p) for p in found],
+    )
 
 
 @dataclass

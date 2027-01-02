@@ -340,11 +340,27 @@ export interface Pages {
   pages: Page[];
 }
 
+/** The pages of one benchmark document. */
+export interface ConfigPages {
+  config: string;
+  doc_id: string;
+  pages: Page[];
+}
+
 /** A stored passage (no title: that comes from the document). */
 export type StoredPassage = Omit<Passage, "title">;
 
 export interface Passages {
   collection_id: string;
+  chunking: string;
+  total: number;
+  passages: StoredPassage[];
+}
+
+/** The passages a config made of one benchmark document. */
+export interface ConfigPassages {
+  config: string;
+  doc_id: string;
   chunking: string;
   total: number;
   passages: StoredPassage[];
@@ -500,6 +516,12 @@ export const api = {
       { method: "POST", body: JSON.stringify(body) },
       f,
     ),
+  configDocuments: (name: string, f?: Fetch) => request<DocumentInfo[]>(`/configs/${enc(name)}/documents`, {}, f),
+  configPages: (name: string, docId: string, f?: Fetch) =>
+    request<ConfigPages>(`/configs/${enc(name)}/documents/${enc(docId)}/pages`, {}, f),
+  configPassages: (name: string, docId: string, f?: Fetch) =>
+    request<ConfigPassages>(`/configs/${enc(name)}/documents/${enc(docId)}/passages`, {}, f),
+  configPdfUrl: (name: string, docId: string) => `${apiBase()}/configs/${enc(name)}/documents/${enc(docId)}/pdf`,
   configQuestions: (name: string, f?: Fetch) => request<Questions>(`/configs/${enc(name)}/questions`, {}, f),
   saveConfigQuestion: (name: string, body: QuestionCreate, f?: Fetch) =>
     request<Question>(`/configs/${enc(name)}/questions`, { method: "POST", body: JSON.stringify(body) }, f),

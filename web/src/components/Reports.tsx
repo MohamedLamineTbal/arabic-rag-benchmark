@@ -1,7 +1,7 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useAddress, writeAddress } from "@/lib/address";
 import { api, type FailureReport, type QueryRows, type RunDetail, type RunSummary } from "@/lib/api";
 import { fmtInterval } from "@/lib/format";
 import {
@@ -19,6 +19,7 @@ import {
 import { ErrorBox } from "./ErrorBox";
 import { Flags } from "./Flags";
 import { DifferenceChart, IntervalChart } from "./IntervalChart";
+import { PageLink } from "./PageLink";
 import { metricNames } from "./RunView";
 
 function download(name: string, text: string, type: string) {
@@ -32,24 +33,8 @@ function download(name: string, text: string, type: string) {
 
 type Choice = "a" | "system_a" | "b" | "system_b" | "metric" | "failure_system" | "group_by";
 
-/**
- * Puts choices in the page's address, so a reload or a shared link keeps them; "" takes one out.
- * It replaces the address, so Back leaves the page instead of undoing each choice.
- */
-function writeChoices(choices: Partial<Record<Choice, string>>) {
-  const params = new URLSearchParams(window.location.search);
-  for (const [name, value] of Object.entries(choices)) {
-    if (value) params.set(name, value);
-    else params.delete(name);
-  }
-  window.history.replaceState(null, "", `?${params}`);
-}
-
-/** A person's choices, read from the address; "" where they made none. */
-function useChoices(): (name: Choice) => string {
-  const params = useSearchParams();
-  return (name) => params.get(name) ?? "";
-}
+const writeChoices = writeAddress<Choice>;
+const useChoices = useAddress<Choice>;
 
 function useRun(id: string) {
   const [run, setRun] = useState<RunDetail | null>(null);
@@ -202,7 +187,7 @@ function Failures({ runId, report }: { runId: string; report: FailureReport | nu
                           <div className="hit-meta">
                             <span className="mono">{p.passage_id}</span>
                             <span className="badge">{p.lang}</span>
-                            <span>p. {p.page_start}</span>
+                            <PageLink docId={p.doc_id} start={p.page_start} end={p.page_end} />
                             <Flags flags={p.flags} />
                           </div>
                           <p className="hit-text" dir={p.lang === "ar" ? "rtl" : p.lang === "en" ? "ltr" : "auto"} lang={p.lang === "en" ? "en" : "ar"}>
@@ -220,6 +205,7 @@ function Failures({ runId, report }: { runId: string; report: FailureReport | nu
                             <strong>#{p.rank}</strong>
                             <span className="mono">{p.passage_id}</span>
                             <span className="badge">{p.lang}</span>
+                            <PageLink docId={p.doc_id} start={p.page_start} end={p.page_end} />
                             <Flags flags={p.flags} />
                           </div>
                           <p className="hit-text" dir={p.lang === "ar" ? "rtl" : p.lang === "en" ? "ltr" : "auto"} lang={p.lang === "en" ? "en" : "ar"}>

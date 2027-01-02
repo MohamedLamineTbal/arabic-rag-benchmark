@@ -97,7 +97,10 @@ Lab** copies a config, changes chunking, methods, embedding models and the reran
 saves it as a new config file, runs it and opens the results. **Datasets** creates collections, uploads PDFs with
 their source, license and date, shows extracted pages with quality flags and the
 chunks, and is where a person writes questions and ticks the passages that answer
-them (it replaces the Gradio question tab; nothing is generated). **Reports**
+them (it replaces the Gradio question tab; nothing is generated). It shows the
+benchmark's own documents the same way, read-only, with a link from each page to the
+same page of the PDF; page numbers in the Playground and in Reports open it at that
+page. **Reports**
 compares two systems, from one run or two, per category with confidence intervals
 (charts and tables), lists every failure by cause, and exports Markdown or CSV.
 Arabic is shown right to left; light and dark mode follow the system or a toggle. The browser calls `/api/*` and the Next.js server
@@ -127,6 +130,7 @@ for them.
 | `GET /compare` | paired bootstrap difference of two systems from one run or two, overall and per category |
 | `POST /evaluations`, `GET /evaluations[/{job_id}]` | run an evaluation in the background, one at a time; missing passages are ingested first |
 | `GET /configs/{name}`, `POST /configs` | what the Experiment Lab can change; save a new config from a base (decision 019) |
+| `GET /configs/{name}/documents`, `/configs/{name}/documents/{doc_id}/pages`, `/passages`, `/pdf` | the documents a config evaluates on; one document's pages with quality flags, its chunks, its pinned PDF |
 | `GET/POST /collections`, `GET /collections/{id}` | document collections, their documents and last ingestion report |
 | `POST /collections/{id}/documents` | upload a PDF (multipart) with its source, license and date |
 | `POST /collections/{id}/ingest` | ingest a collection with a config's extraction and chunking |

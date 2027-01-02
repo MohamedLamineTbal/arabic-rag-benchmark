@@ -1,15 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useAddress, writeAddress } from "@/lib/address";
 import {
   api,
   type CollectionDetail,
   type ConfigInfo,
+  type DocumentInfo,
   type DocumentUpload,
   type Collection,
   type IngestResult,
   type Lang,
-  type Pages,
+  type Page,
   type Passages,
 } from "@/lib/api";
 import { filterPassages, uploadMissing } from "@/lib/datasets";
@@ -21,8 +23,13 @@ import { Markdown } from "./Markdown";
 import { PassageText } from "./PassageText";
 import { QuestionWriter, type QuestionSource } from "./QuestionWriter";
 
-type Target = { kind: "config"; name: string } | { kind: "collection"; id: string };
-type Tab = "documents" | "pages" | "chunks" | "questions";
+/** What the page's address holds: one dataset (a config or a collection), a document and a page of it. */
+type Choice = "config" | "collection" | "doc" | "page";
+const writeChoices = writeAddress<Choice>;
+const useChoices = useAddress<Choice>;
+
+const TABS = ["documents", "pages", "chunks", "questions"] as const;
+type Tab = (typeof TABS)[number];
 
 const EMPTY_UPLOAD: DocumentUpload = {
   doc_id: "",
@@ -239,32 +246,126 @@ function UploadForm({ collectionId, onUploaded }: { collectionId: string; onUplo
   );
 }
 
-function PagesView({ collectionId, detail, config }: { collectionId: string; detail: CollectionDetail; config: string }) {
-  const [docId, setDocId] = useState(detail.documents[0]?.doc_id ?? "");
-  const [pages, setPages] = useState<Pages | null>(null);
+function TabRow({ tab, onTab }: { tab: Tab; onTab: (t: Tab) => void }) {
+  return (
+    <div className="row" role="tablist">
+      {TABS.map((t) => (
+        <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "primary" : ""} onClick={() => onTab(t)}>
+          {t}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function DocumentsTable({ documents }: { documents: DocumentInfo[] }) {
+  return (
+    <div className="table-wrap">
+      <table aria-label="Documents">
+        <thead>
+          <tr>
+            <th>Id</th>
+            <th>Title</th>
+            <th>Lang</th>
+            <th>Publisher</th>
+            <th>License</th>
+            <th>Date</th>
+            <th>Source</th>
+          </tr>
+        </thead>
+        <tbody>
+          {documents.map((d) => (
+            <tr key={d.doc_id}>
+              <td className="mono">{d.doc_id}</td>
+              <td dir="auto">{d.title}</td>
+              <td>{d.lang}</td>
+              <td>{d.publisher}</td>
+              <td>{d.license || "–"}</td>
+              <td>{d.date || "–"}</td>
+              <td style={{ overflowWrap: "anywhere" }}>{d.url}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** The document in the address, or the first one. */
+function useDocId(documents: DocumentInfo[]): string {
+  return useChoices()("doc") || (documents[0]?.doc_id ?? "");
+}
+
+function DocumentPicker({ documents }: { documents: DocumentInfo[] }) {
+  const docId = useDocId(documents);
+  return (
+    <label>
+      Document
+      <select aria-label="Document" value={docId} onChange={(e) => writeChoices({ doc: e.target.value, page: "" })}>
+        {!documents.some((d) => d.doc_id === docId) && <option value={docId}>{docId}: not in this dataset</option>}
+        {documents.map((d) => (
+          <option key={d.doc_id} value={d.doc_id}>
+            {d.doc_id}: {d.title}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** A document's pages; the page named in the address is scrolled to. `pdfUrl` adds a link to each page of the PDF. */
+function PagesView({
+  documents,
+  load,
+  pdfUrl,
+}: {
+  documents: DocumentInfo[];
+  load: (docId: string) => Promise<{ doc_id: string; pages: Page[] }>;
+  pdfUrl?: (docId: string) => string;
+}) {
+  const docId = useDocId(documents);
+  const page = Number(useChoices()("page"));
+  const [loaded, setLoaded] = useState<{ doc_id: string; pages: Page[] } | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const lang = detail.documents.find((d) => d.doc_id === docId)?.lang;
+  const lang = documents.find((d) => d.doc_id === docId)?.lang;
+  const pages = loaded?.doc_id === docId ? loaded.pages : null;
   useEffect(() => {
     if (!docId) return;
-    api.pages(collectionId, docId, config).then(setPages).catch(setError);
-  }, [collectionId, docId, config]);
-  if (!detail.documents.length) return <p className="muted">Upload a document first.</p>;
+    let current = true; // a slower answer for an earlier document is dropped
+    load(docId)
+      .then((p) => {
+        if (!current) return;
+        setLoaded(p);
+        setError(null);
+      })
+      .catch((err) => current && setError(err));
+    return () => {
+      current = false;
+    };
+  }, [docId, load]);
+  useEffect(() => {
+    if (pages && page) document.getElementById(`page-${page}`)?.scrollIntoView();
+  }, [pages, page]);
+  if (!documents.length) return <p className="muted">Upload a document first.</p>;
   return (
     <div className="stack">
-      <label>
-        Document
-        <select aria-label="Document" value={docId} onChange={(e) => setDocId(e.target.value)}>
-          {detail.documents.map((d) => (
-            <option key={d.doc_id} value={d.doc_id}>
-              {d.doc_id}: {d.title}
-            </option>
-          ))}
-        </select>
-      </label>
+      <DocumentPicker documents={documents} />
       <ErrorBox error={error} />
       <p className="muted">Text as extracted, before header and footer removal. Flagged pages are shown, never repaired.</p>
-      {pages?.pages.map((p) => (
-        <article key={p.number} className="card" aria-label={`Page ${p.number}`}>
+      {!pages && !error && <p className="muted">Loading pages…</p>}
+      {pages && page > pages.length && (
+        <p className="notice">
+          This document has {pages.length} pages, so there is no page {page}.
+        </p>
+      )}
+      {pages?.map((p) => (
+        <article
+          key={p.number}
+          id={`page-${p.number}`}
+          className="card"
+          aria-label={`Page ${p.number}`}
+          aria-current={p.number === page || undefined}
+        >
           <div className="hit-meta">
             <strong>Page {p.number}</strong>
             <Flags flags={p.flags} />
@@ -274,6 +375,11 @@ function PagesView({ collectionId, detail, config }: { collectionId: string; det
                 .map(([k, v]) => `${k}=${v}`)
                 .join(" ")}
             </span>
+            {pdfUrl && (
+              <a href={`${pdfUrl(docId)}#page=${p.number}`} target="_blank" rel="noopener">
+                Open the PDF at this page
+              </a>
+            )}
           </div>
           <PassageText text={p.text || "(no text extracted)"} display={p.display_text || undefined} lang={lang} />
         </article>
@@ -282,14 +388,16 @@ function PagesView({ collectionId, detail, config }: { collectionId: string; det
   );
 }
 
-function ChunksView({ collectionId, config }: { collectionId: string; config: string }) {
-  const [data, setData] = useState<Passages | null>(null);
+type Chunks = Pick<Passages, "chunking" | "total" | "passages">;
+
+function ChunksView({ load }: { load: () => Promise<Chunks> }) {
+  const [data, setData] = useState<Chunks | null>(null);
   const [filter, setFilter] = useState("");
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
-    api.passages(collectionId, { config }).then(setData).catch(setError);
-  }, [collectionId, config]);
+    load().then(setData).catch(setError);
+  }, [load]);
   const shown = useMemo(() => {
     const list = filterPassages(data?.passages ?? [], filter);
     return flaggedOnly ? list.filter((p) => p.flags.length > 0) : list;
@@ -331,7 +439,7 @@ function ChunksView({ collectionId, config }: { collectionId: string; config: st
 function CollectionPanel({ collectionId, configs }: { collectionId: string; configs: ConfigInfo[] }) {
   const served = configs.find((c) => c.served)?.name ?? configs[0]?.name ?? "";
   const [config, setConfig] = useState(served);
-  const [tab, setTab] = useState<Tab>("documents");
+  const [tab, setTab] = useState<Tab>(useChoices()("doc") ? "pages" : "documents");
   const [detail, setDetail] = useState<CollectionDetail | null>(null);
   const [ingest, setIngest] = useState<IngestResult | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -352,6 +460,9 @@ function CollectionPanel({ collectionId, configs }: { collectionId: string; conf
     [collectionId, config],
   );
 
+  const loadPages = useCallback((docId: string) => api.pages(collectionId, docId, config), [collectionId, config]);
+  const loadChunks = useCallback(() => api.passages(collectionId, { config }), [collectionId, config]);
+
   function onUploaded() {
     setIngest(null); // it counted the documents before this one
     setVersion((v) => v + 1);
@@ -371,7 +482,6 @@ function CollectionPanel({ collectionId, configs }: { collectionId: string; conf
   }
 
   if (!detail) return error ? <ErrorBox error={error} /> : <p className="muted">Loading collection…</p>;
-  const tabs: Tab[] = ["documents", "pages", "chunks", "questions"];
   return (
     <section className="stack" aria-label={`Collection ${collectionId}`}>
       <div className="row">
@@ -407,43 +517,10 @@ function CollectionPanel({ collectionId, configs }: { collectionId: string; conf
           Ingested {ingest.passages} passages from {ingest.documents.length} documents.
         </p>
       )}
-      <div className="row" role="tablist">
-        {tabs.map((t) => (
-          <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "primary" : ""} onClick={() => setTab(t)}>
-            {t}
-          </button>
-        ))}
-      </div>
+      <TabRow tab={tab} onTab={setTab} />
       {tab === "documents" && (
         <div className="stack">
-          <div className="table-wrap">
-            <table aria-label="Documents">
-              <thead>
-                <tr>
-                  <th>Id</th>
-                  <th>Title</th>
-                  <th>Lang</th>
-                  <th>Publisher</th>
-                  <th>License</th>
-                  <th>Date</th>
-                  <th>Source</th>
-                </tr>
-              </thead>
-              <tbody>
-                {detail.documents.map((d) => (
-                  <tr key={d.doc_id}>
-                    <td className="mono">{d.doc_id}</td>
-                    <td dir="auto">{d.title}</td>
-                    <td>{d.lang}</td>
-                    <td>{d.publisher}</td>
-                    <td>{d.license}</td>
-                    <td>{d.date}</td>
-                    <td style={{ overflowWrap: "anywhere" }}>{d.url}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DocumentsTable documents={detail.documents} />
           {detail.documents.length === 0 && <p className="muted">No documents yet.</p>}
           <UploadForm collectionId={collectionId} onUploaded={onUploaded} />
           {detail.report_md && (
@@ -454,44 +531,88 @@ function CollectionPanel({ collectionId, configs }: { collectionId: string; conf
           )}
         </div>
       )}
-      {tab === "pages" && <PagesView collectionId={collectionId} detail={detail} config={config} />}
+      {tab === "pages" && <PagesView documents={detail.documents} load={loadPages} />}
       {tab === "chunks" &&
-        (detail.ingested ? <ChunksView key={version} collectionId={collectionId} config={config} /> : <p className="notice">Ingest the collection first.</p>)}
+        (detail.ingested ? <ChunksView key={version} load={loadChunks} /> : <p className="notice">Ingest the collection first.</p>)}
       {tab === "questions" &&
         (detail.ingested ? <QuestionWriter key={`${config}-${version}`} source={source} /> : <p className="notice">Ingest the collection first: questions point at its chunks.</p>)}
     </section>
   );
 }
 
-function ConfigQuestions({ config }: { config: ConfigInfo }) {
+function ConfigQuestions({ name }: { name: string }) {
   const source: QuestionSource = useMemo(
     () => ({
-      label: `the benchmark questions file of ${config.name}`,
-      load: () => api.configQuestions(config.name),
+      label: `the benchmark questions file of ${name}`,
+      load: () => api.configQuestions(name),
       find: async (text) => {
-        const res = await api.search({ query: text, config: config.name, k: 20 });
+        const res = await api.search({ query: text, config: name, k: 20 });
         const seen = new Map<string, (typeof res.results)[string][number]["passage"]>();
         for (const hits of Object.values(res.results)) for (const h of hits) seen.set(h.passage.passage_id, h.passage);
         return [...seen.values()];
       },
-      save: (body) => api.saveConfigQuestion(config.name, body),
+      save: (body) => api.saveConfigQuestion(name, body),
     }),
-    [config.name],
+    [name],
   );
-  if (!config.ingested) return <p className="notice">Config {config.name} is not ingested yet.</p>;
   return (
-    <section className="stack" aria-label={`Benchmark questions of ${config.name}`}>
-      <h2 style={{ margin: 0 }}>Benchmark questions ({config.name})</h2>
+    <>
       <p className="muted">Passages are found with the config&apos;s search; tick only the ones that answer the question.</p>
       <QuestionWriter source={source} />
+    </>
+  );
+}
+
+/** One document's chunks at a time: the whole benchmark at once is too much for a page. */
+function ConfigChunks({ name, documents }: { name: string; documents: DocumentInfo[] }) {
+  const docId = useDocId(documents);
+  const load = useCallback(() => api.configPassages(name, docId), [name, docId]);
+  return (
+    <div className="stack">
+      <DocumentPicker documents={documents} />
+      <ChunksView key={docId} load={load} />
+    </div>
+  );
+}
+
+/** The documents a config evaluates on. They are read-only: nothing here uploads or ingests. */
+function BenchmarkPanel({ name, ingested }: { name: string; ingested: boolean }) {
+  const [tab, setTab] = useState<Tab>(useChoices()("doc") ? "pages" : "documents");
+  const [documents, setDocuments] = useState<DocumentInfo[] | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => {
+    api.configDocuments(name).then(setDocuments).catch(setError);
+  }, [name]);
+  const loadPages = useCallback((docId: string) => api.configPages(name, docId), [name]);
+  const pdfUrl = useCallback((docId: string) => api.configPdfUrl(name, docId), [name]);
+  if (error) return <ErrorBox error={error} />;
+  if (!documents) return <p className="muted">Loading documents…</p>;
+  return (
+    <section className="stack" aria-label={`Benchmark ${name}`}>
+      <h2 style={{ margin: 0 }}>Benchmark ({name})</h2>
+      <TabRow tab={tab} onTab={setTab} />
+      {documents.length === 0 && tab !== "questions" && <p className="muted">This config lists no documents.</p>}
+      {tab === "documents" && documents.length > 0 && <DocumentsTable documents={documents} />}
+      {tab === "pages" && documents.length > 0 && <PagesView documents={documents} load={loadPages} pdfUrl={pdfUrl} />}
+      {(tab === "chunks" || tab === "questions") && !ingested && (
+        <p className="notice">
+          Config {name} has no chunks yet. Make them with{" "}
+          <code>uv run arag ingest -c configs/{name}.yaml</code>, then reload this page.
+        </p>
+      )}
+      {tab === "chunks" && ingested && documents.length > 0 && <ConfigChunks name={name} documents={documents} />}
+      {tab === "questions" && ingested && <ConfigQuestions name={name} />}
     </section>
   );
 }
 
 export function Datasets() {
+  const choice = useChoices();
+  const config = choice("config");
+  const collection = choice("collection");
+  const doc = choice("doc");
   const [configs, setConfigs] = useState<ConfigInfo[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
-  const [target, setTarget] = useState<Target | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
@@ -499,25 +620,37 @@ export function Datasets() {
       .then(([cfgs, cols]) => {
         setConfigs(cfgs);
         setCollections(cols);
-        const first = cols[0];
-        setTarget(first ? { kind: "collection", id: first.collection_id } : { kind: "config", name: cfgs.find((c) => c.served)?.name ?? "" });
       })
       .catch(setError);
   }, []);
 
-  const value = target ? (target.kind === "config" ? `config:${target.name}` : `collection:${target.id}`) : "";
-  function choose(v: string) {
-    const [kind, name] = v.split(/:(.*)/s) as [string, string];
-    setTarget(kind === "config" ? { kind: "config", name } : { kind: "collection", id: name });
+  // An address without a dataset gets one; a document alone is a benchmark document.
+  useEffect(() => {
+    if (!configs.length || config || collection) return;
+    const first = collections[0];
+    if (first && !doc) writeChoices({ collection: first.collection_id });
+    else writeChoices({ config: configs.find((c) => c.served)?.name });
+  }, [configs, collections, config, collection, doc]);
+
+  function choose(value: string) {
+    const [kind, name] = value.split(/:(.*)/s) as ["config" | "collection", string];
+    writeChoices({ config: "", collection: "", doc: "", page: "", [kind]: name });
   }
 
+  const selected = config ? `config:${config}` : `collection:${collection}`;
+  const known = config ? configs.some((c) => c.name === config) : collections.some((c) => c.collection_id === collection);
   return (
     <div className="stack">
       <ErrorBox error={error} />
       <div className="row">
         <label>
           Dataset
-          <select aria-label="Dataset" value={value} onChange={(e) => choose(e.target.value)}>
+          <select
+            aria-label="Dataset"
+            value={selected}
+            onChange={(e) => choose(e.target.value)}
+          >
+            {!known && <option value={selected}>{config || collection || "…"}</option>}
             <optgroup label="Collections">
               {collections.map((c) => (
                 <option key={c.collection_id} value={`collection:${c.collection_id}`}>
@@ -525,7 +658,7 @@ export function Datasets() {
                 </option>
               ))}
             </optgroup>
-            <optgroup label="Benchmark questions">
+            <optgroup label="Benchmark">
               {configs.filter((c) => c.valid).map((c) => (
                 <option key={c.name} value={`config:${c.name}`}>
                   {c.name}
@@ -538,12 +671,14 @@ export function Datasets() {
       <NewCollection
         onCreated={(c) => {
           setCollections((cur) => [...cur, c]);
-          setTarget({ kind: "collection", id: c.collection_id });
+          choose(`collection:${c.collection_id}`);
         }}
       />
-      {target?.kind === "collection" && <CollectionPanel key={target.id} collectionId={target.id} configs={configs} />}
-      {target?.kind === "config" && configs.find((c) => c.name === target.name) && (
-        <ConfigQuestions key={target.name} config={configs.find((c) => c.name === target.name)!} />
+      {configs.length > 0 && config && (
+        <BenchmarkPanel key={config} name={config} ingested={configs.find((c) => c.name === config)?.ingested ?? false} />
+      )}
+      {configs.length > 0 && !config && collection && (
+        <CollectionPanel key={collection} collectionId={collection} configs={configs} />
       )}
     </div>
   );

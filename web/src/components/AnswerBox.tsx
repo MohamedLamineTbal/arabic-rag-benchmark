@@ -1,5 +1,6 @@
 import type { AskResponse } from "@/lib/api";
 import { searchedNote } from "@/lib/labels";
+import { PageLink } from "./PageLink";
 import { PassageText } from "./PassageText";
 
 /** The model's answer with the passages each claim cites; shown as written, never repaired. */
@@ -50,10 +51,12 @@ export function AnswerBox({ result }: { result: AskResponse }) {
                   <div className="hit-meta">
                     <span className="mono">{id}</span>
                     <span>{hit.passage.title ?? hit.passage.doc_id}</span>
-                    <span>
-                      page {hit.passage.page_start}
-                      {hit.passage.page_end !== hit.passage.page_start ? `–${hit.passage.page_end}` : ""}
-                    </span>
+                    <PageLink
+                      docId={hit.passage.doc_id}
+                      start={hit.passage.page_start}
+                      end={hit.passage.page_end}
+                      config={result.config}
+                    />
                   </div>
                   <PassageText text={hit.passage.text} lang={hit.passage.lang} />
                 </div>
