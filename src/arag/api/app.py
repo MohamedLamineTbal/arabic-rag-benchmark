@@ -12,7 +12,7 @@ from typing import Annotated, Any
 
 from fastapi import FastAPI, Form, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from arag.api.messages import hide_local_paths
 from arag.api.schemas import (
@@ -23,6 +23,8 @@ from arag.api.schemas import (
     ConfigDetail,
     ConfigDraft,
     ConfigInfo,
+    ConfigPages,
+    ConfigPassages,
     DocumentUploadForm,
     EvaluationJob,
     EvaluationRequest,
@@ -50,6 +52,10 @@ from arag.api.service import (
     Runner,
     add_question,
     build_state,
+    config_documents,
+    config_pages,
+    config_passages,
+    config_pdf,
     config_question_target,
     describe_configs,
     package_version,
@@ -164,7 +170,7 @@ def add_routes(app: FastAPI, state: ApiState) -> None:
 
 
 def add_dataset_routes(app: FastAPI, state: ApiState) -> None:
-    """Register the collection and question routes on `app` (decision 017)."""
+    """Register the document, collection and question routes on `app` (decision 017)."""
     data = state.datasets
 
     def collections() -> list[Collection]:
@@ -204,6 +210,21 @@ def add_dataset_routes(app: FastAPI, state: ApiState) -> None:
     ) -> Question:
         return data.add_question(collection_id, config, body)
 
+    def benchmark_documents(name: str) -> list[Document]:
+        return config_documents(state.registry, name)
+
+    def benchmark_pages(name: str, doc_id: str) -> ConfigPages:
+        return config_pages(state.registry, name, doc_id)
+
+    def benchmark_passages(name: str, doc_id: str) -> ConfigPassages:
+        return config_passages(state.registry, name, doc_id)
+
+    def benchmark_pdf(name: str, doc_id: str) -> FileResponse:
+        pdf = config_pdf(state.registry, name, doc_id)
+        return FileResponse(
+            pdf, media_type="application/pdf", filename=pdf.name, content_disposition_type="inline"
+        )
+
     def config_questions(name: str) -> Questions:
         return read_questions(*config_question_target(state.registry, name))
 
@@ -211,6 +232,7 @@ def add_dataset_routes(app: FastAPI, state: ApiState) -> None:
         return add_question(*config_question_target(state.registry, name), body)
 
     c = "/collections/{collection_id}"
+    d = "/configs/{name}/documents"
     routes: list[tuple[str, Callable[..., Any], str, int, str]] = [
         ("/collections", collections, "GET", 200, "Document collections"),
         ("/collections", create_collection, "POST", 201, "Create an empty collection"),
@@ -221,11 +243,16 @@ def add_dataset_routes(app: FastAPI, state: ApiState) -> None:
         (f"{c}/passages", passages, "GET", 200, "Chunks of a collection"),
         (f"{c}/questions", collection_questions, "GET", 200, "A collection's questions"),
         (f"{c}/questions", save_collection_question, "POST", 201, "Save a person's question"),
+        (d, benchmark_documents, "GET", 200, "The documents a config evaluates on"),
+        (f"{d}/{{doc_id}}/pages", benchmark_pages, "GET", 200, "Pages and quality flags"),
+        (f"{d}/{{doc_id}}/passages", benchmark_passages, "GET", 200, "Chunks of a document"),
+        (f"{d}/{{doc_id}}/pdf", benchmark_pdf, "GET", 200, "The pinned PDF, read-only"),
         ("/configs/{name}/questions", config_questions, "GET", 200, "A config's questions"),
         ("/configs/{name}/questions", save_config_question, "POST", 201, "Save a question"),
     ]
     for path, endpoint, method, status, summary in routes:
-        tag = "questions" if "questions" in path else "collections"
+        kind = "configs" if path.startswith(d) else "collections"
+        tag = "questions" if "questions" in path else kind
         app.add_api_route(
             path, endpoint, methods=[method], tags=[tag], summary=summary, status_code=status
         )

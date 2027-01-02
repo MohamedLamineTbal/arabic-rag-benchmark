@@ -16,13 +16,17 @@ from arag.api.service import (
     NotFoundError,
     QuestionProblemsError,
     add_question,
+    config_documents,
+    config_pages,
+    config_passages,
+    config_pdf,
     config_question_target,
     read_questions,
 )
 from arag.config import load_config
 from arag.datasets import collection_config
-from arag.ingest.pipeline import passages_path
-from tests.api.helpers import make_project
+from arag.ingest.pipeline import ingest_all, passages_path
+from tests.api.helpers import add_benchmark_documents, make_project
 from tests.test_datasets import pdf_bytes, upload
 
 
@@ -209,3 +213,55 @@ def test_served_collections_dir_is_used(served: Path) -> None:
     registry = ConfigRegistry(served)
     DatasetService(registry, cfg).create("hr", "HR", "")
     assert (cfg.paths.collections_dir / "hr" / "collection.json").is_file()
+
+
+def test_benchmark_documents_pages_and_passages(served: Path) -> None:
+    add_benchmark_documents(served, "fixture_ar", "fixture_reversed_ar")
+    cfg = load_config(served)
+    ingest_all(cfg)
+    registry = ConfigRegistry(served)
+    assert [d.doc_id for d in config_documents(registry, "test")] == [
+        "fixture_ar",
+        "fixture_reversed_ar",
+    ]
+    pages = config_pages(registry, "test", "fixture_reversed_ar").pages
+    assert [p.number for p in pages] == list(range(1, len(pages) + 1))
+    assert all("reversed" in p.flags for p in pages if p.text.strip())
+    chunks = config_passages(registry, "test", "fixture_ar")
+    assert chunks.total == len(chunks.passages) > 0
+    assert {p.doc_id for p in chunks.passages} == {"fixture_ar"}
+    assert config_pdf(registry, "test", "fixture_ar") == cfg.paths.raw_dir / "fixture_ar.pdf"
+
+
+def test_benchmark_documents_errors(served: Path) -> None:
+    registry = ConfigRegistry(served)
+    assert config_documents(registry, "test") == []  # no documents CSV yet
+    with pytest.raises(NotFoundError):
+        config_documents(registry, "missing")
+    add_benchmark_documents(served, "fixture_ar")
+    for read in (config_pages, config_passages, config_pdf):
+        with pytest.raises(NotFoundError, match="no document 'nope'"):
+            read(registry, "test", "nope")
+
+
+def test_pages_need_the_pinned_pdf(served: Path) -> None:
+    add_benchmark_documents(served, "fixture_ar")
+    registry = ConfigRegistry(served)
+    pdf = config_pdf(registry, "test", "fixture_ar")
+    pdf.write_bytes(pdf_bytes("fixture_en.pdf"))
+    for read in (config_pages, config_pdf):
+        with pytest.raises(ConflictError, match="differs from the sha256"):
+            read(registry, "test", "fixture_ar")
+    pdf.unlink()
+    for read in (config_pages, config_pdf):
+        with pytest.raises(ConflictError, match="arag download"):
+            read(registry, "test", "fixture_ar")
+
+
+def test_pages_do_not_need_ingestion_but_passages_do(tmp_path: Path) -> None:
+    served = make_project(tmp_path, ingest=False)
+    add_benchmark_documents(served, "fixture_ar")
+    registry = ConfigRegistry(served)
+    assert config_pages(registry, "test", "fixture_ar").pages
+    with pytest.raises(ConflictError, match="not ingested"):
+        config_passages(registry, "test", "fixture_ar")

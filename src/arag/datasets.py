@@ -288,8 +288,12 @@ def inspect_pages(cfg: Config, collection_id: str, doc_id: str) -> list[PageView
     doc = next((d for d in collection_documents(cfg, collection_id) if d.doc_id == doc_id), None)
     if doc is None:
         raise FileNotFoundError(f"no document {doc_id!r} in collection {collection_id!r}")
-    local = collection_config(cfg, collection_id)
-    pages = extract_pages(local.paths.raw_dir / doc.file, cfg.paths.cache_dir, cfg.extraction.nfkc)
+    return page_views(collection_config(cfg, collection_id), doc)
+
+
+def page_views(cfg: Config, doc: Document) -> list[PageView]:
+    """Return the pages of a document in the config's raw folder, with their quality flags."""
+    pages = extract_pages(cfg.paths.raw_dir / doc.file, cfg.paths.cache_dir, cfg.extraction.nfkc)
     views = []
     for number, text in enumerate(pages, start=1):
         quality = assess_page(text, cfg.quality)

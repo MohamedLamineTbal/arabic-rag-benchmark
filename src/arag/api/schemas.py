@@ -360,6 +360,20 @@ class Passages(BaseModel):
     passages: list[StoredPassageOut]
 
 
+class ConfigPages(BaseModel):
+    config: str
+    doc_id: str
+    pages: list[Page]
+
+
+class ConfigPassages(BaseModel):
+    config: str
+    doc_id: str
+    chunking: str
+    total: int
+    passages: list[StoredPassageOut]
+
+
 class Questions(BaseModel):
     questions: list[Question]
     problems: list[str] = Field(description="Problems the validator finds in the file.")

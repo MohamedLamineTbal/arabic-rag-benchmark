@@ -12,7 +12,7 @@ pytest.importorskip("multipart")
 from fastapi.testclient import TestClient
 
 from arag.api.app import create_app
-from tests.api.helpers import fake_runner, make_project
+from tests.api.helpers import add_benchmark_documents, fake_runner, make_project
 from tests.retrievers.helpers import FakeEncoder, FakeScorer
 from tests.test_datasets import pdf_bytes
 
@@ -31,6 +31,7 @@ META = {
 @pytest.fixture
 def client(tmp_path: Path) -> TestClient:
     served = make_project(tmp_path)
+    add_benchmark_documents(served, "fixture_ar")
     data = yaml.safe_load(served.read_text(encoding="utf-8"))
     data["quality"]["reversed_min_matches"] = 2  # fixture pages are a few lines long
     served.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
@@ -109,6 +110,24 @@ def test_config_questions(client: TestClient) -> None:
     assert client.post("/configs/test/questions", json=body).status_code == 201
     assert client.post("/configs/test/questions", json=body).status_code == 422  # repeated
     assert client.get("/configs/missing/questions").status_code == 404
+
+
+def test_benchmark_documents(client: TestClient) -> None:
+    (doc,) = client.get("/configs/test/documents").json()
+    assert doc["doc_id"] == "fixture_ar"
+    base = "/configs/test/documents/fixture_ar"
+    pages = client.get(f"{base}/pages").json()
+    assert pages["doc_id"] == "fixture_ar" and pages["pages"][0]["number"] == 1
+    # the test passages come from other documents
+    assert client.get(f"{base}/passages").json()["total"] == 0
+    pdf = client.get(f"{base}/pdf")
+    assert pdf.content == pdf_bytes("fixture_ar.pdf")
+    assert pdf.headers["content-type"] == "application/pdf"
+    assert pdf.headers["content-disposition"].startswith("inline")  # shown, not downloaded
+    for part in ("pages", "passages", "pdf"):
+        assert client.get(f"/configs/test/documents/nope/{part}").status_code == 404
+        assert client.get(f"/configs/nope/documents/fixture_ar/{part}").status_code == 404
+    assert client.get("/configs/test/documents/..%2F..%2Fx/pdf").status_code == 404
 
 
 def test_no_route_edits_or_deletes(client: TestClient) -> None:
